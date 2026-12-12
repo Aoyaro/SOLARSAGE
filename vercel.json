@@ -2,6 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm ci",
   "buildCommand": "npm run build -w @solarsage/web",
-  "outputDirectory": "packages/web/dist",
+  "outputDirectory": "dist",
   "functions": { "api/pvgis.ts": { "maxDuration": 180 } }
 }

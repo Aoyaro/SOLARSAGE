@@ -20,4 +20,4 @@ function devApi(): Plugin {
   };
 }
 
-export default defineConfig({ plugins: [react(), devApi()], base: './' });
+export default defineConfig({ plugins: [react(), devApi()], base: './', build: { outDir: '../../dist', emptyOutDir: true } });
