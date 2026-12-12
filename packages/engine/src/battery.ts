@@ -10,6 +10,8 @@ export interface BatteryInputs {
   autonomyDays: number; // 1
   cRate: number; // 0.5
   startSocPct: number; // 80 for new projects
+  /** inverter/charger charge rating, kW (set from the inverter step); charging is also capped at bank × C-rate */
+  maxChargeKw?: number;
 }
 
 export const BATTERY_DEFAULTS: BatteryInputs = {
@@ -37,21 +39,26 @@ export function sizeBattery(drawnKwh: number, b: BatteryInputs): BatterySizing {
   return { drawnKwh, neededKwh, usableKwh, installedKwh, units, bankKwh, bankAh: (bankKwh * 1000) / b.systemVoltage, maxDischargeKw: bankKwh * b.cRate };
 }
 
-export interface SocStep { hour: number; startKwh: number; charged: number; discharged: number; unmet: number; endKwh: number; socPct: number }
+export interface SocStep { hour: number; startKwh: number; charged: number; discharged: number; unmet: number; endKwh: number; socPct: number; /** surplus that could not be stored because of the charge-rate cap, kWh */ capped: number }
 
 /**
  * State-of-charge walk through the design day. Surplus × inverter efficiency charges the bank up to full,
  * deficit ÷ inverter efficiency is drawn down to the DoD floor (min SoC = 100% − DoD);
  * anything below the floor is unmet load.
  */
-export function socWalk(deficit: Hourly, surplus: Hourly, bankKwh: number, b: BatteryInputs): { steps: SocStep[]; unmetKwh: number; minSocPct: number } {
+export function socWalk(deficit: Hourly, surplus: Hourly, bankKwh: number, b: BatteryInputs): { steps: SocStep[]; unmetKwh: number; minSocPct: number; cappedKwh: number; chargeLimitKw: number } {
   const floor = bankKwh * (1 - b.dodPct / 100), eff = b.invEffPct / 100;
-  let e = bankKwh * (b.startSocPct / 100), unmetKwh = 0, minSoc = 100;
+  // charging is capped at bank × C-rate per hour, and at the inverter's charge rating when known (Amos, 12 Dec 2026)
+  const limit = Math.min(bankKwh * b.cRate, b.maxChargeKw ?? Infinity);
+  let e = bankKwh * (b.startSocPct / 100), unmetKwh = 0, minSoc = 100, cappedKwh = 0;
   const steps: SocStep[] = [];
   for (let h = 0; h < 24; h++) {
     const start = e;
     // charging also loses (Amos, 12 Dec 2026): surplus × efficiency is stored, up to full
-    const charged = Math.min(surplus[h] * eff, bankKwh - e);
+    const charged = Math.min(surplus[h] * eff, bankKwh - e, limit);
+    // surplus lost to the rate cap only (a full bank is not counted)
+    const capped = Math.max(0, Math.min(surplus[h] * eff, bankKwh - e) - limit) / eff;
+    cappedKwh += capped;
     e += charged;
     const want = deficit[h] / eff;
     const avail = Math.max(0, e - floor);
@@ -61,9 +68,9 @@ export function socWalk(deficit: Hourly, surplus: Hourly, bankKwh: number, b: Ba
     unmetKwh += unmet;
     const socPct = bankKwh > 0 ? (e / bankKwh) * 100 : 0;
     minSoc = Math.min(minSoc, socPct);
-    steps.push({ hour: h, startKwh: start, charged, discharged: draw, unmet, endKwh: e, socPct });
+    steps.push({ hour: h, startKwh: start, charged, discharged: draw, unmet, endKwh: e, socPct, capped });
   }
-  return { steps, unmetKwh, minSocPct: minSoc };
+  return { steps, unmetKwh, minSocPct: minSoc, cappedKwh, chargeLimitKw: limit };
 }
 
 /**

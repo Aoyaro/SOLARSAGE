@@ -153,3 +153,19 @@ describe('Battery charge carried over from the previous day', () => {
     expect(w.startSocPct).toBeCloseTo(w.steps[23].socPct, 5);
   });
 });
+
+import { socWalk } from '../src';
+describe('Charging cap', () => {
+  it('2 × 5.12 kWh at 0.5 C stores at most 5.12 kWh in an hour; 8 kWh surplus → 5.12 stored, rest not stored', () => {
+    const surplus = new Array(24).fill(0); surplus[12] = 8;
+    const w = socWalk(new Array(24).fill(0), surplus, 10.24, { ...BATTERY_DEFAULTS, startSocPct: 10 });
+    expect(w.steps[12].charged).toBeCloseTo(5.12, 6);
+    expect(w.cappedKwh).toBeCloseTo(8 - 5.12 / 0.95, 6);
+  });
+  it('an inverter charge rating below bank × C-rate is the limit', () => {
+    const surplus = new Array(24).fill(0); surplus[12] = 8;
+    const w = socWalk(new Array(24).fill(0), surplus, 46.08, { ...BATTERY_DEFAULTS, startSocPct: 10, maxChargeKw: 4.8 });
+    expect(w.chargeLimitKw).toBe(4.8);
+    expect(w.steps[12].charged).toBeCloseTo(4.8, 6);
+  });
+});

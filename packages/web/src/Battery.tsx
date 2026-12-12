@@ -101,6 +101,12 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
               <p>The logger's highest {p.loadSource?.intervalSec ? `${Math.round(p.loadSource.intervalSec / 60)}-minute` : 'interval'} demand was <b>{fmt(disInt.peakKw)} kW</b>.{!disInt.pass && ' Check the battery datasheet for its peak (surge) discharge, or add units.'}</p>
             </div>
           )}
+          <div className={walk.cappedKwh > 0.005 ? 'check warn' : 'check ok'}>
+            <b>Charging limit {fmt(walk.chargeLimitKw)} kW{walk.cappedKwh > 0.005 ? ': some surplus is not stored' : ': not reached'}</b>
+            <p>{walk.cappedKwh > 0.005
+              ? <><b>{fmt(walk.cappedKwh)} kWh</b> of surplus arrives faster than the bank can take it and is exported or lost.</>
+              : 'The bank can take all the surplus it has room for.'}{isOwner() && ` Limit = ${fmt(bank)} kWh × ${b.cRate} C; the inverter's charge rating will be added from step 6.`}</p>
+          </div>
           {walk.unmetKwh > 0.005 && (() => {
             const hrs = walk.steps.filter(x => x.unmet > 0.0005).map(x => HOURS[x.hour]);
             return <div className="check fail"><b>The bank reaches its {floorPct}% floor</b><p><b>{fmt(walk.unmetKwh)} kWh</b> of load is not met, at {hrs.join(', ')}. This happens every day, because the bank does not recover enough charge from solar. Add units or panels, or accept it.</p></div>;
