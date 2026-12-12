@@ -1,91 +1,103 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
+import * as echarts from 'echarts/core';
+import { BarChart, LineChart, HeatmapChart } from 'echarts/charts';
+import { GridComponent, TooltipComponent, VisualMapComponent, MarkLineComponent, LegendComponent } from 'echarts/components';
+import { SVGRenderer } from 'echarts/renderers';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+echarts.use([BarChart, LineChart, HeatmapChart, GridComponent, TooltipComponent, VisualMapComponent, MarkLineComponent, LegendComponent, SVGRenderer]);
 
-function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
-  const ref = useRef<T>(null);
-  const [w, setW] = useState(600);
-  useEffect(() => {
-    if (!ref.current) return;
-    const ro = new ResizeObserver(e => setW(e[0].contentRect.width));
-    ro.observe(ref.current);
-    return () => ro.disconnect();
-  }, []);
-  return [ref, w];
-}
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
 
-const niceMax = (v: number) => {
-  if (v <= 0) return 1;
-  const p = 10 ** Math.floor(Math.log10(v)), f = v / p;
-  return ([1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(s => f <= s) ?? 10) * p;
+const C = { ink: '#14161a', mute: '#6b7078', line: '#e4e6ea', sun: '#ffb800', sun2: '#ff7a00', worst: '#d92d20' };
+const font = { fontFamily: 'Hanken Grotesk, system-ui, sans-serif' };
+const axis = {
+  axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false },
+  axisLabel: { color: C.mute, fontSize: 12, ...font }, splitLine: { lineStyle: { color: C.line, type: 'dashed' as const } }
 };
+const tooltip = { backgroundColor: '#14161a', borderWidth: 0, textStyle: { color: '#fff', fontSize: 13, ...font }, padding: [8, 12] };
 
-function Grid({ w, h, pad, max, unit }: { w: number; h: number; pad: { l: number; r: number; t: number; b: number }; max: number; unit: string }) {
-  return (
-    <g>
-      {[0, 1, 2, 3, 4].map(i => {
-        const y = h - pad.b - ((h - pad.t - pad.b) * i) / 4;
-        return (
-          <g key={i}>
-            <line x1={pad.l} x2={w - pad.r} y1={y} y2={y} className="grid" />
-            <text x={pad.l - 6} y={y + 4} textAnchor="end">{+((max * i) / 4).toFixed(1)}</text>
-          </g>
-        );
-      })}
-      <text x={pad.l} y={pad.t - 8} textAnchor="start">{unit}</text>
-    </g>
-  );
+/** Thin React wrapper: one ECharts instance per div, resized with the box. */
+export function EChart({ option, height = 300, onClick, label }: { option: echarts.EChartsCoreOption; height?: number; onClick?: (p: any) => void; label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const chart = useRef<echarts.ECharts | null>(null);
+  useEffect(() => {
+    const c = echarts.init(ref.current!, undefined, { renderer: 'svg' });
+    chart.current = c;
+    const ro = new ResizeObserver(() => c.resize());
+    ro.observe(ref.current!);
+    return () => { ro.disconnect(); c.dispose(); chart.current = null; };
+  }, []);
+  useEffect(() => { chart.current?.setOption(option, true); }, [option]);
+  useEffect(() => {
+    const c = chart.current; if (!c || !onClick) return;
+    c.on('click', onClick);
+    return () => { c.off('click', onClick); };
+  }, [onClick]);
+  return <div ref={ref} style={{ height, width: '100%' }} role="img" aria-label={label} />;
 }
 
-/** Monthly average daily yield, worst month highlighted. */
-export function MonthlyBars({ values, worst, selected, onSelect }: { values: number[]; worst: number; selected: number | null; onSelect: (m: number) => void }) {
-  const [ref, w] = useWidth<HTMLDivElement>();
-  const h = 240, pad = { l: 44, r: 8, t: 24, b: 26 };
-  const max = niceMax(Math.max(...values) * 1.08);
-  const iw = (w - pad.l - pad.r) / 12, bw = Math.min(40, iw * 0.66);
-  const y = (v: number) => h - pad.b - ((h - pad.t - pad.b) * v) / max;
-  return (
-    <div ref={ref}>
-      <svg width={w} height={h} className="chart" role="img" aria-label="Average daily yield by month">
-        <Grid w={w} h={h} pad={pad} max={max} unit="kWh/day" />
-        {values.map((v, m) => {
-          const x = pad.l + iw * m + (iw - bw) / 2;
-          const cls = m === worst ? 'bar worst' : selected === m ? 'bar sel' : 'bar';
-          return (
-            <g key={m} onClick={() => onSelect(m)} style={{ cursor: 'pointer' }}>
-              <rect x={pad.l + iw * m} y={pad.t} width={iw} height={h - pad.t - pad.b} fill="transparent" />
-              <rect x={x} y={y(v)} width={bw} height={y(0) - y(v)} className={cls} />
-              {(m === worst || selected === m) && <text x={x + bw / 2} y={y(v) - 5} textAnchor="middle" className="lbl">{v.toFixed(1)}</text>}
-              <text x={x + bw / 2} y={h - 8} textAnchor="middle">{MONTHS[m]}</text>
-            </g>
-          );
-        })}
-      </svg>
-    </div>
-  );
+/** Average daily yield by month, kWh/day, with the year average and the worst month marked. */
+export function monthlyOption(yields: number[], worst: number, selected: number | null, kwp: number): echarts.EChartsCoreOption {
+  const mean = yields.reduce((a, b) => a + b, 0) / 12;
+  return {
+    animationDuration: 600, textStyle: font,
+    grid: { left: 48, right: 16, top: 34, bottom: 28 },
+    tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(255,184,0,.12)' } },
+      formatter: (p: any) => `<b>${MONTHS[p[0].dataIndex]}</b><br/>${p[0].value.toFixed(1)} kWh/day at ${kwp} kWp<br/>${(p[0].value / kwp).toFixed(2)} kWh/kWp/day` },
+    xAxis: { type: 'category', data: MONTHS, ...axis, splitLine: { show: false } },
+    yAxis: { type: 'value', name: 'kWh/day', nameTextStyle: { color: C.mute, align: 'left' }, ...axis },
+    series: [{
+      type: 'bar', barWidth: '58%',
+      data: yields.map((v, m) => ({
+        value: v,
+        itemStyle: {
+          borderRadius: [6, 6, 0, 0],
+          color: m === worst ? C.worst : new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: C.sun2 }, { offset: 1, color: C.sun }]),
+          opacity: selected == null || selected === m || m === worst ? 1 : 0.45,
+          borderColor: selected === m ? C.ink : 'transparent', borderWidth: selected === m ? 2 : 0
+        },
+        label: { show: m === worst || m === selected, position: 'top', color: m === worst ? C.worst : C.ink, fontWeight: 700, backgroundColor: '#fff', padding: [1, 4], borderRadius: 4, formatter: (x: any) => x.value.toFixed(1) }
+      })),
+      markLine: { symbol: 'none', silent: true, lineStyle: { color: C.ink, type: 'dashed', width: 1 }, label: { formatter: `Year average ${mean.toFixed(1)}`, color: C.ink, position: 'insideEndTop' }, data: [{ yAxis: mean }] }
+    }]
+  };
 }
 
-/** 24-hour curve(s), kW. */
-export function DayCurve({ series, unit = 'kW' }: { series: { name: string; kw: number[]; cls: string }[]; unit?: string }) {
-  const [ref, w] = useWidth<HTMLDivElement>();
-  const h = 240, pad = { l: 44, r: 8, t: 24, b: 26 };
-  const max = niceMax(Math.max(0.1, ...series.flatMap(s => s.kw)) * 1.08);
-  const x = (hr: number) => pad.l + ((w - pad.l - pad.r) * hr) / 24;
-  const y = (v: number) => h - pad.b - ((h - pad.t - pad.b) * v) / max;
-  return (
-    <div ref={ref}>
-      <svg width={w} height={h} className="chart" role="img" aria-label="Hourly profile">
-        <Grid w={w} h={h} pad={pad} max={max} unit={unit} />
-        {series.map(s => {
-          const pts = s.kw.flatMap((v, hr) => [`${x(hr)},${y(v)}`, `${x(hr + 1)},${y(v)}`]).join(' ');
-          return s.cls === 'area'
-            ? <polygon key={s.name} points={`${x(0)},${y(0)} ${pts} ${x(24)},${y(0)}`} className="area" />
-            : <polyline key={s.name} points={pts} className={s.cls} />;
-        })}
-        {[0, 3, 6, 9, 12, 15, 18, 21].map(hr => <text key={hr} x={x(hr)} y={h - 8} textAnchor="middle">{String(hr).padStart(2, '0')}:00</text>)}
-      </svg>
-    </div>
-  );
+/** Month × hour heatmap of average output, kW. */
+export function heatmapOption(monthlyDays: number[][], scale: number): echarts.EChartsCoreOption {
+  const data: [number, number, number][] = [];
+  let max = 0;
+  monthlyDays.forEach((row, m) => row.forEach((v, h) => { const x = v * scale; data.push([h, m, +x.toFixed(2)]); max = Math.max(max, x); }));
+  return {
+    textStyle: font,
+    grid: { left: 44, right: 16, top: 8, bottom: 62 },
+    tooltip: { ...tooltip, formatter: (p: any) => `<b>${MONTHS[p.value[1]]}, ${HOURS[p.value[0]]}</b><br/>${p.value[2].toFixed(2)} kW average` },
+    xAxis: { type: 'category', data: HOURS, ...axis, axisLabel: { ...axis.axisLabel, interval: 2 }, splitLine: { show: false } },
+    yAxis: { type: 'category', data: MONTHS, inverse: true, ...axis, splitLine: { show: false } },
+    visualMap: { min: 0, max: +max.toFixed(1), calculable: false, orient: 'horizontal', left: 'center', bottom: 0, itemWidth: 12, itemHeight: 200,
+      text: [`${max.toFixed(1)} kW`, '0 kW'], textStyle: { color: C.mute, ...font },
+      inRange: { color: ['#f4f5f7', '#fff1b8', '#ffd23f', '#ffb800', '#ff7a00', '#c2410c', '#7c2d12'] } },
+    series: [{ type: 'heatmap', data, itemStyle: { borderColor: '#fff', borderWidth: 1, borderRadius: 2 }, emphasis: { itemStyle: { borderColor: C.ink, borderWidth: 2 } } }]
+  };
 }
 
-export { MONTHS };
+/** 24-hour profiles: the design day as a smooth filled area, comparisons as lines. */
+export function dayOption(series: { name: string; kw: number[]; kind: 'area' | 'line' | 'dash'; color?: string }[]): echarts.EChartsCoreOption {
+  return {
+    animationDuration: 600, textStyle: font,
+    legend: { top: 0, left: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 4, textStyle: { color: C.mute, ...font } },
+    grid: { left: 44, right: 16, top: 58, bottom: 28 },
+    tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: C.ink } }, valueFormatter: (v: any) => `${Number(v).toFixed(2)} kW` },
+    xAxis: { type: 'category', data: HOURS, boundaryGap: false, ...axis, axisLabel: { ...axis.axisLabel, interval: 2 }, splitLine: { show: false } },
+    yAxis: { type: 'value', name: 'kW', nameTextStyle: { color: C.mute, align: 'left' }, ...axis },
+    series: series.map(s => {
+      const color = s.color ?? (s.kind === 'area' ? C.sun2 : C.ink);
+      return {
+        name: s.name, type: 'line', smooth: 0.35, symbol: 'none', data: s.kw.map(v => +v.toFixed(3)), z: s.kind === 'area' ? 1 : 2,
+        lineStyle: { width: s.kind === 'area' ? 3 : 2, color, type: s.kind === 'dash' ? 'dashed' : 'solid' }, itemStyle: { color },
+        areaStyle: s.kind === 'area' ? { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(255,122,0,.5)' }, { offset: 1, color: 'rgba(255,184,0,.04)' }]) } : undefined
+      };
+    })
+  };
+}

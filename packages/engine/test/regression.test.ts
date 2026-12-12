@@ -181,3 +181,32 @@ describe('PVGIS generation (Step 2)', () => {
     expect(pvgisQuery({ lat: -1.3, lon: 36.8, refKwp: 10, lossPct: 14, tilt: 12, bearing: 0 })).toContain('peakpower=10');
   });
 });
+
+describe('Server function api/pvgis', () => {
+  it('summarises PVGIS exactly like the engine', async () => {
+    const api = await import('../../../api/pvgis');
+    const s = fx('pvgis-sample.json');
+    const a = api.summarise(s, 0, 'x'), b = parsePvgis(s, 0, 3, 'x');
+    expect(a.monthlyDays).toEqual(b.monthlyDays);
+    expect(a.annualDay).toEqual(b.annualDay);
+    expect(a.monthlyYield).toEqual(b.monthlyYield);
+    expect(a.worstMonth).toBe(b.worstMonth);
+    expect(api.aspectFromBearing(0)).toBe(bearingToAspect(0));
+  });
+  it('GET fetches PVGIS server-side and returns the small summary', async () => {
+    const api = await import('../../../api/pvgis');
+    const orig = globalThis.fetch;
+    let called = '';
+    globalThis.fetch = (async (u: string) => { called = u; return new Response(JSON.stringify(fx('pvgis-sample.json'))); }) as any;
+    try {
+      const r = await api.GET(new Request('http://x/api/pvgis?lat=-1.30476&lon=36.83119&peakpower=10&loss=14&angle=12&bearing=0'));
+      expect(r.status).toBe(200);
+      const body = (await r.json()) as { monthlyDays: number[][] };
+      expect(body.monthlyDays).toHaveLength(12);
+      expect(called).toContain('v5_3/seriescalc');
+      expect(called).toContain('aspect=180');
+      const bad = await api.GET(new Request('http://x/api/pvgis?lat=abc'));
+      expect(bad.status).toBe(400);
+    } finally { globalThis.fetch = orig; }
+  });
+});

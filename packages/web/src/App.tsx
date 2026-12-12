@@ -1,25 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  newProject, importMuseExport, validCoords, worstMonth, designDay, bearingToAspect,
-  type Project, type Generation
-} from '@solarsage/engine';
-import { fetchGeneration, generationFromFile, pvgisDirectUrl, PVGIS_BASE } from './pvgisClient';
-import { MonthlyBars, DayCurve, MONTHS } from './charts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { newProject, importMuseExport, validCoords, worstMonth, designDay, type Project, type Generation } from '@solarsage/engine';
+import { fetchGeneration, generationFromFile, pvgisDirectUrl } from './pvgisClient';
+import { EChart, monthlyOption, heatmapOption, dayOption, MONTHS } from './charts';
+import { SiteMap } from './SiteMap';
 import { acmeTestGeneration } from './testData';
 
 const STORE = 'solarsage.projects.v1';
 const STEPS = ['Site', 'Generation', 'Load', 'Hourly match', 'Battery', 'Inverter', 'Panels', 'Priced BoQ'];
+const MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-type Status = { kind: 'idle' } | { kind: 'loading' } | { kind: 'error'; msg: string } | { kind: 'ok' };
+type Status = { kind: 'idle' } | { kind: 'loading'; since: number } | { kind: 'error'; msg: string } | { kind: 'ok' };
 
 function loadStore(): Project[] {
-  try { const v = JSON.parse(localStorage.getItem(STORE) ?? 'null'); if (Array.isArray(v) && v.length) return v; } catch { /* empty */ }
+  try { const v = JSON.parse(localStorage.getItem(STORE) ?? 'null'); if (Array.isArray(v) && v.length) return v; } catch { /* blocked */ }
   return [{ ...newProject('My first project'), id: crypto.randomUUID() }];
 }
 
-/** Do the stored generation's inputs match the site inputs? */
 function genMatches(p: Project, g: Generation | null) {
-  if (!g || !g.monthlyDays) return false;
+  if (!g?.monthlyDays) return false;
   return Math.abs(g.inputLat - p.lat) < 1e-6 && Math.abs(g.inputLon - p.lon) < 1e-6 && g.inputTilt === p.tilt && g.inputLossPct === p.lossPct && g.inputPeakKwp === p.refKwp && g.inputBearing === p.bearing;
 }
 
@@ -29,43 +28,45 @@ export default function App() {
   const p = projects.find(x => x.id === curId) ?? projects[0];
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [notes, setNotes] = useState<string[]>([]);
-  const [nonce, setNonce] = useState(0); // Retry
+  const [nonce, setNonce] = useState(0);
+  const [, tick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null), pvRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify(projects)); } catch { /* storage full or blocked */ } }, [projects]);
+  useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify(projects)); } catch { /* storage blocked */ } }, [projects]);
+  useEffect(() => { if (status.kind !== 'loading') return; const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, [status.kind]);
 
-  const update = (patch: Partial<Project>) => setProjects(ps => ps.map(x => (x.id === p.id ? { ...x, ...patch, updatedAt: new Date().toISOString() } : x)));
+  const update = useCallback((patch: Partial<Project>) => setProjects(ps => ps.map(x => (x.id === curId ? { ...x, ...patch, updatedAt: new Date().toISOString() } : x))), [curId]);
 
-  // Step 2: fetch generation automatically once the coordinates are valid and the inputs changed.
   const req = { lat: p.lat, lon: p.lon, refKwp: p.refKwp, lossPct: p.lossPct, tilt: p.tilt, bearing: p.bearing };
   const needFetch = validCoords(p.lat, p.lon) && p.generation?.source !== 'test-data' && !genMatches(p, p.generation);
   useEffect(() => {
-    if (!needFetch) { if (status.kind === 'loading') setStatus({ kind: 'idle' }); return; }
+    if (!needFetch) return;
     const ac = new AbortController();
     const t = setTimeout(async () => {
-      setStatus({ kind: 'loading' });
-      try {
-        const g = await fetchGeneration(req, ac.signal);
-        update({ generation: g });
-        setStatus({ kind: 'ok' });
-      } catch (e) {
-        if ((e as Error).name !== 'AbortError') setStatus({ kind: 'error', msg: (e as Error).message });
-      }
-    }, 700);
+      setStatus({ kind: 'loading', since: Date.now() });
+      try { update({ generation: await fetchGeneration(req, ac.signal) }); setStatus({ kind: 'ok' }); }
+      catch (e) { if ((e as Error).name !== 'AbortError') setStatus({ kind: 'error', msg: (e as Error).message }); }
+    }, 900);
     return () => { clearTimeout(t); ac.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needFetch, p.id, p.lat, p.lon, p.tilt, p.bearing, p.lossPct, p.refKwp, nonce]);
 
   const g = p.generation;
-  const day = useMemo(() => {
-    if (!g?.monthlyDays) return null;
-    try { return designDay(g, p.designDay, p.designMonth); } catch { return null; }
-  }, [g, p.designDay, p.designMonth]);
+  const day = useMemo(() => { try { return g?.monthlyDays ? designDay(g, p.designDay, p.designMonth) : null; } catch { return null; } }, [g, p.designDay, p.designMonth]);
+  const wm = g ? worstMonth(g.monthlyYield) : -1;
+  const scale = g ? p.trialKwp / g.inputPeakKwp : 1;
 
-  const num = (k: keyof Project) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const v = parseFloat(e.target.value);
-    if (isFinite(v)) update({ [k]: v } as Partial<Project>);
-  };
+  const monthly = useMemo(() => (g ? monthlyOption(g.monthlyYield, wm, p.designMonth, g.inputPeakKwp) : null), [g, wm, p.designMonth]);
+  const heat = useMemo(() => (g?.monthlyDays ? heatmapOption(g.monthlyDays, scale) : null), [g, scale]);
+  const dayChart = useMemo(() => {
+    if (!g?.monthlyDays || !day) return null;
+    const s: Parameters<typeof dayOption>[0] = [{ name: `Design day: ${day.label}`, kw: day.kw.map(v => v * scale), kind: 'area' }];
+    if (g.annualDay && !(p.designMonth == null && p.designDay === 'annual')) s.push({ name: 'Annual average day', kw: g.annualDay.map(v => v * scale), kind: 'dash' });
+    return dayOption(s);
+  }, [g, day, scale, p.designDay, p.designMonth]);
+  const onBar = useCallback((e: any) => update({ designMonth: e.dataIndex === p.designMonth ? null : e.dataIndex }), [update, p.designMonth]);
+
+  const num = (k: keyof Project) => (e: React.ChangeEvent<HTMLInputElement>) => { const v = parseFloat(e.target.value); if (isFinite(v)) update({ [k]: v } as Partial<Project>); };
 
   const importFile = async (f: File) => {
     try {
@@ -73,150 +74,185 @@ export default function App() {
       const fresh = got.map(x => ({ ...x, id: `muse-${x.id ?? crypto.randomUUID()}` }));
       setProjects(ps => [...ps.filter(x => !fresh.some(n => n.id === x.id)), ...fresh]);
       setCurId(fresh[0].id);
-      setNotes([`Imported ${fresh.length} project(s).`, ...warnings]);
+      setNotes([`Imported ${fresh.length} project(s): ${fresh.map(x => x.name).join(', ')}.`, ...warnings]);
     } catch (e) { setNotes([`Import failed: ${(e as Error).message}`]); }
   };
 
-  const useLocation = () => {
+  const locate = () => {
     if (!navigator.geolocation) return setNotes(['This device does not share its location.']);
     navigator.geolocation.getCurrentPosition(
       pos => update({ lat: +pos.coords.latitude.toFixed(5), lon: +pos.coords.longitude.toFixed(5) }),
-      err => setNotes([`Location not available: ${err.message}`]),
-      { enableHighAccuracy: true, timeout: 15000 }
-    );
+      err => setNotes([`Location not available: ${err.message}`]), { enableHighAccuracy: true, timeout: 15000 });
   };
 
-  const wm = g ? worstMonth(g.monthlyYield) : -1;
-  const scale = g ? p.trialKwp / g.inputPeakKwp : 1;
+  const annualKwhPerKwp = g ? g.monthlyYield.reduce((a, v, m) => a + v * MDAYS[m], 0) / g.inputPeakKwp : 0;
+  const dayKwh = day ? day.kw.reduce((a, b) => a + b, 0) * scale : 0;
+  const peakHour = day ? day.kw.indexOf(Math.max(...day.kw)) : 0;
+  const sunHours = day ? day.kw.filter(v => v > 0.02 * Math.max(...day.kw)).length : 0;
 
   return (
-    <>
-      <header className="top">
-        <div className="brand"><Logo /><b>SolarSage</b><span>Hybrid and off-grid PV sizing</span></div>
-        <div className="row">
-          <label className="inline">Project
-            <select value={String(p.id)} onChange={e => setCurId(projects.find(x => String(x.id) === e.target.value)!.id!)}>
-              {projects.map(x => <option key={String(x.id)} value={String(x.id)}>{x.name}</option>)}
-            </select>
-          </label>
-          <button onClick={() => { const n = { ...newProject('New project'), id: crypto.randomUUID() }; setProjects(ps => [...ps, n]); setCurId(n.id); }}>New</button>
-          <button onClick={() => fileRef.current?.click()}>Import saved projects</button>
-          <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={e => e.target.files?.[0] && importFile(e.target.files[0])} />
+    <div className="app">
+      <header className="bar">
+        <div className="brand"><Logo /><div><b>SolarSage</b><span>Hybrid and off-grid PV sizing</span></div></div>
+        <div className="actions">
+          <select aria-label="Project" value={String(p.id)} onChange={e => setCurId(projects.find(x => String(x.id) === e.target.value)!.id!)}>
+            {projects.map(x => <option key={String(x.id)} value={String(x.id)}>{x.name}</option>)}
+          </select>
+          <button onClick={() => { const n = { ...newProject('New project'), id: crypto.randomUUID() }; setProjects(ps => [...ps, n]); setCurId(n.id); }}>New project</button>
+          <button onClick={() => fileRef.current?.click()}>Import</button>
+          <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importFile(f); }} />
         </div>
       </header>
 
       <nav className="steps" aria-label="Design steps">
-        {STEPS.map((s, i) => <span key={s} className={i < 2 ? 'on' : ''} aria-current={i < 2 ? 'step' : undefined}><i>{i + 1}</i>{s}</span>)}
+        {STEPS.map((s, i) => <div key={s} className={i < 2 ? 'step on' : 'step'} aria-current={i === 1 ? 'step' : undefined}><i>{i + 1}</i><span>{s}</span></div>)}
       </nav>
 
-      {notes.length > 0 && <div className="notes" role="status">{notes.map((n, i) => <p key={i}>{n}</p>)}<button onClick={() => setNotes([])}>Dismiss</button></div>}
+      {notes.length > 0 && <div className="notes" role="status"><div>{notes.map((n, i) => <p key={i}>{n}</p>)}</div><button className="link" onClick={() => setNotes([])}>Dismiss</button></div>}
 
-      <main className="layout">
-        <section className="panel">
-          <h2>1. Site</h2>
-          <div className="g2">
-            <label>Project name<input value={p.name} onChange={e => update({ name: e.target.value })} /></label>
-            <label>Site name<input value={p.siteName} onChange={e => update({ siteName: e.target.value })} /></label>
-            <label>Latitude (°, south is −)<input type="number" step="0.00001" value={p.lat} onChange={num('lat')} /></label>
-            <label>Longitude (°)<input type="number" step="0.00001" value={p.lon} onChange={num('lon')} /></label>
+      <main className="grid">
+        <aside className="card site">
+          <div className="card-h"><h2>Site</h2><span className="tag">Step 1</span></div>
+          <SiteMap lat={p.lat} lon={p.lon} onPick={(lat, lon) => update({ lat, lon })} />
+          <div className="row"><button className="sm" onClick={locate}>Use my location</button><span className="hint">or tap the map</span></div>
+          <div className="f2">
+            <Field label="Project name"><input value={p.name} onChange={e => update({ name: e.target.value })} /></Field>
+            <Field label="Site name"><input value={p.siteName} onChange={e => update({ siteName: e.target.value })} /></Field>
+            <Field label="Latitude" unit="°"><input type="number" step="0.00001" value={p.lat} onChange={num('lat')} /></Field>
+            <Field label="Longitude" unit="°"><input type="number" step="0.00001" value={p.lon} onChange={num('lon')} /></Field>
           </div>
-          <div className="row"><button onClick={useLocation}>Use this phone's location</button>
-            <a className="btn" href={`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=17/${p.lat}/${p.lon}`} target="_blank" rel="noreferrer">Check on map</a></div>
-          {!validCoords(p.lat, p.lon) && <p className="warn">Enter the site's GPS coordinates to fetch generation.</p>}
-          <div className="g2">
-            <label>Mounting<select value={p.mounting} onChange={e => update({ mounting: e.target.value })}><option value="roof">Roof</option><option value="ground">Ground</option></select></label>
-            <label>Tilt (°), Kenya 10–15<input type="number" step="1" min="0" max="90" value={p.tilt} onChange={num('tilt')} /></label>
-            <label>Bearing (° compass, 0 = north)<input type="number" step="1" min="0" max="359" value={p.bearing} onChange={num('bearing')} /></label>
-            <label>System loss (%)<input type="number" step="0.5" value={p.lossPct} onChange={num('lossPct')} /></label>
-            <label>Trial array size (kWp)<input type="number" step="0.5" min="0" value={p.trialKwp} onChange={num('trialKwp')} /></label>
-            <label>Reference size for PVGIS (kWp)<input type="number" step="1" min="1" value={p.refKwp} onChange={num('refKwp')} /></label>
+          <h3>Array</h3>
+          <div className="f2">
+            <Field label="Mounting"><select value={p.mounting} onChange={e => update({ mounting: e.target.value })}><option value="roof">Roof</option><option value="ground">Ground</option></select></Field>
+            <Field label="Tilt" unit="°"><input type="number" step="1" min="0" max="90" value={p.tilt} onChange={num('tilt')} /></Field>
+            <Field label="Bearing, 0 = north" unit="°"><input type="number" step="1" min="0" max="359" value={p.bearing} onChange={num('bearing')} /></Field>
+            <Field label="System loss" unit="%"><input type="number" step="0.5" value={p.lossPct} onChange={num('lossPct')} /></Field>
+            <Field label="Trial array size" unit="kWp"><input type="number" step="0.5" min="0" value={p.trialKwp} onChange={num('trialKwp')} /></Field>
+            <Field label="PVGIS reference" unit="kWp"><input type="number" step="1" min="1" value={p.refKwp} onChange={num('refKwp')} /></Field>
           </div>
-          {p.tilt < 10 || p.tilt > 15 ? <p className="note">Tilt outside the usual 10–15° for Kenya. Below 10° panels self-clean poorly.</p> : null}
-          {(p.bearing > 90 && p.bearing < 270 && p.lat < 0) && <p className="note">Array faces away from the equator. South of the equator, north-facing (bearing 0) yields more.</p>}
-          <p className="note">PVGIS azimuth sent: {bearingToAspect(p.bearing)}° (0 = south, ±180 = north). Times in Nairobi time, GMT+3.</p>
-        </section>
+          <Compass bearing={p.bearing} tilt={p.tilt} />
+          {(p.tilt < 10 || p.tilt > 15) && <p className="hint warn">Kenya practice is 10–15°. Below 10° panels self-clean poorly.</p>}
+          {p.lat < 0 && p.bearing > 90 && p.bearing < 270 && <p className="hint warn">South of the equator, facing north (bearing 0) yields more.</p>}
+          {!validCoords(p.lat, p.lon) && <p className="hint warn">Set the site on the map or type its coordinates.</p>}
+        </aside>
 
-        <section className="panel wide">
-          <div className="head">
-            <h2>2. Generation</h2>
-            <span className={`pill ${status.kind}`}>{g?.source === 'test-data' ? 'TEST DATA' : status.kind === 'loading' ? 'Fetching from PVGIS…' : status.kind === 'error' ? 'Fetch failed' : g?.monthlyDays ? 'PVGIS data stored with project' : 'Waiting for coordinates'}</span>
-          </div>
-
-          {status.kind === 'error' && (
-            <div className="err" role="alert">
-              <p><b>Generation not loaded.</b> {status.msg}</p>
-              <div className="row">
-                <button className="pri" onClick={() => setNonce(n => n + 1)}>Retry</button>
-                <button onClick={() => pvRef.current?.click()}>Upload PVGIS file</button>
-                <a className="btn" href={pvgisDirectUrl(req)} target="_blank" rel="noreferrer">Download this site's PVGIS file</a>
-              </div>
-              <p className="note">No sample data is used in its place. To try the screens without a connection, use the clearly labelled test data below.</p>
+        <section className="main">
+          <div className="card">
+            <div className="card-h">
+              <h2>Generation <small>PVGIS hourly data, Nairobi time (GMT+3)</small></h2>
+              <span className={`pill ${g?.source === 'test-data' ? 'test' : status.kind}`}>
+                {g?.source === 'test-data' ? 'Test data' : status.kind === 'loading' ? 'Fetching' : status.kind === 'error' ? 'Failed' : g?.monthlyDays ? 'Live PVGIS data' : 'Waiting for site'}
+              </span>
             </div>
-          )}
-          <input ref={pvRef} type="file" accept=".json,application/json" hidden onChange={async e => {
-            const f = e.target.files?.[0]; if (!f) return;
-            try { update({ generation: await generationFromFile(f, p.bearing) }); setStatus({ kind: 'ok' }); } catch (err) { setStatus({ kind: 'error', msg: (err as Error).message }); }
-          }} />
 
-          {g && !g.monthlyDays && status.kind !== 'error' && <p className="note">This project's hourly generation was not in the saved file. It is being re-fetched from PVGIS with the stored inputs.</p>}
-
-          {g?.monthlyDays && day ? (
-            <>
-              <div className="kpis">
-                <div className="kpi key"><b>{(g.monthlyYield.reduce((a, v, m) => a + v * [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m], 0) / g.inputPeakKwp).toFixed(0)}</b><span>kWh/kWp a year</span></div>
-                <div className="kpi"><b>{MONTHS[wm]}</b><span>worst month, {(g.monthlyYield[wm] / g.inputPeakKwp).toFixed(2)} kWh/kWp/day</span></div>
-                <div className="kpi"><b>{(day.kw.reduce((a, b) => a + b, 0) * scale).toFixed(1)}</b><span>kWh on the design day at {p.trialKwp} kWp</span></div>
-                <div className="kpi"><b>{(Math.max(...day.kw) * scale).toFixed(1)} kW</b><span>design-day peak at {p.trialKwp} kWp</span></div>
-              </div>
-
-              <div className="g2c">
-                <div>
-                  <h3>Average daily yield by month <small>at {g.inputPeakKwp} kWp reference. Click a month to design on it.</small></h3>
-                  <MonthlyBars values={g.monthlyYield} worst={wm} selected={p.designMonth} onSelect={m => update({ designMonth: m === p.designMonth ? null : m })} />
+            {status.kind === 'error' && (
+              <div className="alert" role="alert">
+                <b>Generation could not be loaded.</b> {status.msg}
+                <div className="row">
+                  <button className="pri" onClick={() => setNonce(n => n + 1)}>Retry</button>
+                  <button onClick={() => pvRef.current?.click()}>Upload a PVGIS file</button>
+                  <a href={pvgisDirectUrl(req)} target="_blank" rel="noreferrer">Get the file from PVGIS</a>
                 </div>
-                <div>
-                  <h3>Design day <small>{day.label}, scaled to {p.trialKwp} kWp</small></h3>
-                  <DayCurve series={[{ name: 'gen', kw: day.kw.map(v => v * scale), cls: 'area' }]} />
-                  <div className="row seg" role="group" aria-label="Design day rule">
-                    <button aria-pressed={p.designMonth == null && p.designDay === 'worst'} onClick={() => update({ designDay: 'worst', designMonth: null })}>Worst month (default)</button>
-                    <button aria-pressed={p.designMonth == null && p.designDay === 'annual'} onClick={() => update({ designDay: 'annual', designMonth: null })}>Annual average</button>
-                    <select aria-label="Design month" value={p.designMonth ?? ''} onChange={e => update({ designMonth: e.target.value === '' ? null : +e.target.value })}>
-                      <option value="">Pick a month…</option>
-                      {MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}
-                    </select>
+                <p className="hint">No sample data is substituted.</p>
+              </div>
+            )}
+            <input ref={pvRef} type="file" accept=".json,application/json" hidden onChange={async e => {
+              const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+              try { update({ generation: await generationFromFile(f, p.bearing) }); setStatus({ kind: 'ok' }); } catch (err) { setStatus({ kind: 'error', msg: (err as Error).message }); }
+            }} />
+
+            {status.kind === 'loading' && (
+              <div className="loading"><div className="sun" aria-hidden="true" />
+                <p><b>Fetching {p.trialKwp ? '' : ''}PVGIS data for {p.lat.toFixed(4)}, {p.lon.toFixed(4)}</b><br />About 16 years of hourly satellite data, summarised on the server. Usually 10 to 40 seconds ({Math.round((Date.now() - status.since) / 1000)} s).</p>
+              </div>
+            )}
+
+            {g?.monthlyDays && day && monthly && heat && dayChart && status.kind !== 'loading' ? (
+              <>
+                {g.source === 'test-data' && <div className="alert test">Showing TEST DATA (Acme workbook, day 1, 84 kWp) for every month. It is not this site. <button className="link" onClick={() => { update({ generation: null }); setStatus({ kind: 'idle' }); }}>Remove and fetch PVGIS</button></div>}
+                <div className="kpis">
+                  <Kpi accent value={annualKwhPerKwp.toFixed(0)} unit="kWh/kWp" label="Specific yield per year" />
+                  <Kpi value={FULL[wm]} label={`Worst month, ${(g.monthlyYield[wm] / g.inputPeakKwp).toFixed(2)} kWh/kWp/day`} />
+                  <Kpi value={dayKwh.toFixed(1)} unit="kWh" label={`Design day at ${p.trialKwp} kWp`} />
+                  <Kpi value={(Math.max(...day.kw) * scale).toFixed(1)} unit="kW" label={`Design-day peak at ${String(peakHour).padStart(2, '0')}:00, ${sunHours} productive hours`} />
+                </div>
+
+                <div className="chart-card">
+                  <div className="ch-h"><h3>Average daily yield by month</h3><span className="hint">At {g.inputPeakKwp} kWp reference. Tap a month to design on it.</span></div>
+                  <EChart option={monthly} height={280} onClick={onBar} label="Average daily yield by month" />
+                </div>
+
+                <div className="two">
+                  <div className="chart-card">
+                    <div className="ch-h"><h3>Design day</h3><span className="hint">Scaled to {p.trialKwp} kWp</span></div>
+                    <div className="seg" role="group" aria-label="Design day">
+                      <button aria-pressed={p.designMonth == null && p.designDay === 'worst'} onClick={() => update({ designDay: 'worst', designMonth: null })}>Worst month</button>
+                      <button aria-pressed={p.designMonth == null && p.designDay === 'annual'} onClick={() => update({ designDay: 'annual', designMonth: null })}>Annual average</button>
+                      <select aria-label="Design month" value={p.designMonth ?? ''} onChange={e => update({ designMonth: e.target.value === '' ? null : +e.target.value })}>
+                        <option value="">Any month…</option>{MONTHS.map((m, i) => <option key={m} value={i}>{FULL[i]}</option>)}
+                      </select>
+                    </div>
+                    <EChart option={dayChart} height={290} label="Design day hourly output" />
+                  </div>
+                  <div className="chart-card">
+                    <div className="ch-h"><h3>Output through the year</h3><span className="hint">Average kW by hour and month at {p.trialKwp} kWp</span></div>
+                    <EChart option={heat} height={350} label="Heatmap of output by hour and month" />
                   </div>
                 </div>
-              </div>
 
-              <h3>Source <small>stored with the project</small></h3>
-              <table className="meta"><tbody>
-                {([
-                  ['Source', g.source === 'test-data' ? 'TEST DATA (Acme day 1, 84 kWp), not this site' : 'PVGIS'],
-                  ['Location', `${g.inputLat}, ${g.inputLon}${g.elevation != null ? `, ${g.elevation} m` : ''}`],
-                  ['Tilt / bearing', `${g.inputTilt}° / ${g.inputBearing}°`],
-                  ['System loss', `${g.inputLossPct}%`], ['Reference size', `${g.inputPeakKwp} kWp`],
-                  ['Radiation / weather data', `${g.radiationDb ?? '–'} / ${g.meteoDb ?? '–'}`], ['Years', g.years ?? '–'],
-                  ['Fetched', new Date(g.fetchedAt).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' })]
-                ] as [string, string][]).map(([k, v]) => <tr key={k}><th>{k}</th><td>{v}</td></tr>)}
-              </tbody></table>
-            </>
-          ) : status.kind !== 'error' && (
-            <div className="empty">{status.kind === 'loading' ? <p>Fetching about 16 years of hourly data from PVGIS. This can take up to a minute.</p> : <p>Generation appears here once the site has valid coordinates.</p>}</div>
-          )}
-          <div className="row"><button className="ghost" onClick={() => { update({ generation: acmeTestGeneration() }); setStatus({ kind: 'ok' }); }}>Load test data (Acme)</button>
-            {g?.source === 'test-data' && <button onClick={() => { update({ generation: null }); setStatus({ kind: 'idle' }); }}>Remove test data and fetch PVGIS</button>}</div>
-          <p className="note small">Generation service: {PVGIS_BASE}</p>
+                <details className="src">
+                  <summary>Data source and settings stored with this project</summary>
+                  <dl>
+                    {([
+                      ['Source', g.source === 'test-data' ? 'Test data, not this site' : 'PVGIS (EU Joint Research Centre)'],
+                      ['Location', `${g.inputLat}, ${g.inputLon}${g.elevation != null ? `, ${g.elevation} m` : ''}`],
+                      ['Tilt / bearing', `${g.inputTilt}° / ${g.inputBearing}°`], ['System loss', `${g.inputLossPct}%`], ['Reference size', `${g.inputPeakKwp} kWp`],
+                      ['Radiation data', g.radiationDb ?? '–'], ['Weather data', g.meteoDb ?? '–'], ['Years', g.years ?? '–'],
+                      ['Fetched', new Date(g.fetchedAt).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' })]
+                    ] as [string, string][]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+                  </dl>
+                </details>
+              </>
+            ) : status.kind === 'idle' && !g?.monthlyDays && (
+              <div className="empty"><p>Set the site on the map and generation loads automatically.</p></div>
+            )}
+            {g?.source !== 'test-data' && <button className="ghost" onClick={() => { update({ generation: acmeTestGeneration() }); setStatus({ kind: 'ok' }); }}>Use test data instead</button>}
+          </div>
         </section>
       </main>
-    </>
+    </div>
+  );
+}
+
+function Field({ label, unit, children }: { label: string; unit?: string; children: React.ReactNode }) {
+  return <label className="field"><span>{label}</span><div className="inp">{children}{unit && <em>{unit}</em>}</div></label>;
+}
+
+function Kpi({ value, unit, label, accent }: { value: string; unit?: string; label: string; accent?: boolean }) {
+  return <div className={accent ? 'kpi accent' : 'kpi'}><b>{value}{unit && <small> {unit}</small>}</b><span>{label}</span></div>;
+}
+
+/** Plan view of the array's facing direction and tilt. */
+function Compass({ bearing, tilt }: { bearing: number; tilt: number }) {
+  const r = 46, a = ((bearing - 90) * Math.PI) / 180;
+  return (
+    <div className="compass">
+      <svg width="120" height="120" viewBox="-60 -60 120 120" aria-hidden="true">
+        <circle r={r} fill="none" stroke="#e4e6ea" strokeWidth="8" />
+        {['N', 'E', 'S', 'W'].map((d, i) => <text key={d} x={Math.sin((i * Math.PI) / 2) * (r + 1)} y={-Math.cos((i * Math.PI) / 2) * (r + 1) + 4} textAnchor="middle" className={d === 'N' ? 'n' : ''}>{d}</text>)}
+        <line x1="0" y1="0" x2={Math.cos(a) * (r - 10)} y2={Math.sin(a) * (r - 10)} stroke="#ff7a00" strokeWidth="5" strokeLinecap="round" />
+        <circle r="6" fill="#14161a" />
+      </svg>
+      <div><b>Faces {bearing}°</b><span>{['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round((((bearing % 360) + 360) % 360) / 45) % 8]}, tilted {tilt}°</span></div>
+    </div>
   );
 }
 
 function Logo() {
   return (
-    <svg width="30" height="30" viewBox="0 0 34 34" aria-hidden="true">
-      <circle cx="17" cy="17" r="8" fill="#ffe600" stroke="currentColor" strokeWidth="2" />
-      <path d="M17 2v4M17 28v4M2 17h4M28 17h4M6.4 6.4l2.8 2.8M24.8 24.8l2.8 2.8M6.4 27.6l2.8-2.8M24.8 9.2l2.8-2.8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+      <circle cx="17" cy="17" r="8" fill="#ffb800" />
+      <path d="M17 2v4M17 28v4M2 17h4M28 17h4M6.4 6.4l2.8 2.8M24.8 24.8l2.8 2.8M6.4 27.6l2.8-2.8M24.8 9.2l2.8-2.8" stroke="#ffb800" strokeWidth="2.4" strokeLinecap="round" />
     </svg>
   );
 }
