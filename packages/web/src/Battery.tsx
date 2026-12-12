@@ -140,7 +140,10 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
             {Array.from({ length: 10 }, (_, i) => i + 1).map(v => <option key={v} value={v}>{v}%</option>)}
             {(p.batteryMarginPct > 10 || !Number.isInteger(p.batteryMarginPct)) && <option value={p.batteryMarginPct}>{p.batteryMarginPct}% (saved)</option>}
           </select></Field>
-          <Field label="C-rate" unit="C"><input type="number" step="0.1" min="0.1" value={p.batteryCRate} disabled={!p.batteryCRateCheck} onChange={num('batteryCRate', 0.1)} /></Field>
+          <Field label="C-rate"><select value={p.batteryCRate} disabled={!p.batteryCRateCheck} onChange={e => update({ batteryCRate: +e.target.value })}>
+            {Array.from({ length: 10 }, (_, i) => +((i + 1) / 10).toFixed(1)).map(v => <option key={v} value={v}>{v.toFixed(1)} C</option>)}
+            {![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].includes(p.batteryCRate) && <option value={p.batteryCRate}>{p.batteryCRate} C (saved)</option>}
+          </select></Field>
           <Field label="Units to install" unit={units === s.units ? 'auto' : 'set'}><input type="number" step="1" min="0" value={p.batteryUnitsChosen ?? ''} placeholder={String(s.units)} onChange={e => update({ batteryUnitsChosen: e.target.value === '' ? null : Math.max(0, Math.round(+e.target.value)) })} /></Field>
         </div>
         <label className="toggle"><input type="checkbox" checked={!!p.batteryCRateCheck} onChange={e => update({ batteryCRateCheck: e.target.checked })} /> Check the C-rate (limits how fast the bank charges, and checks discharge against the peaks)</label>
