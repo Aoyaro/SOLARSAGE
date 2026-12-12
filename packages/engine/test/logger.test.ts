@@ -207,3 +207,18 @@ describe('Discharge stretch check', () => {
     expect(c7.pass).toBe(true); expect(c4.pass).toBe(false);
   });
 });
+
+import { unitsWithCRate } from '../src';
+describe('Units with the C-rate check on', () => {
+  it('a slow C-rate adds units for discharge; a fast one leaves the energy units', () => {
+    const deficit: number[] = new Array(24).fill(0).map((_, h) => (h < 7 || h > 18 ? 1.5 : 0)); deficit[19] = 8;
+    const surplus = new Array(24).fill(0).map((_, h) => (h >= 9 && h <= 15 ? 6 : 0));
+    const b = { ...BATTERY_DEFAULTS, marginPct: 0 };
+    const fast = unitsWithCRate(deficit, surplus, 8, { ...b, cRate: 1 });
+    expect(fast.units).toBe(fast.energy);
+    const slow = unitsWithCRate(deficit, surplus, 8, { ...b, cRate: 0.1 });
+    expect(slow.discharge).toBe(Math.ceil(8 / 0.512));
+    expect(slow.units).toBeGreaterThan(slow.energy);
+    expect(slow.reason).toBe('discharge');
+  });
+});

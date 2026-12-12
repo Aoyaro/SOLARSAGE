@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  hourlyMatch, projectLoad, scheduleToHourly, sizeBattery, steadyStateWalk, refillCheck, minKwpForRefill, dischargeStretchCheck, dischargeCheck, loadStats,
+  hourlyMatch, projectLoad, scheduleToHourly, sizeBattery, steadyStateWalk, unitsWithCRate, refillCheck, minKwpForRefill, dischargeStretchCheck, dischargeCheck, loadStats,
   type Project, type BatteryInputs
 } from '@solarsage/engine';
 import { EChart, socOption, HOURS } from './charts';
@@ -21,7 +21,10 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
   if (!load || !m || m.totals.load <= 0) return <div className="card"><div className="empty"><p>The load in use is empty.</p><button className="pri" onClick={() => go(2)}>Go to load</button></div></div>;
 
   const s = sizeBattery(m.totals.deficit, b);
-  const units = p.batteryUnitsChosen && p.batteryUnitsChosen > 0 ? p.batteryUnitsChosen : s.units;
+  const peakHourly = loadStats(load).peakKw;
+  const cr = p.batteryCRateCheck ? unitsWithCRate(m.deficit, m.surplus, peakHourly, b) : null;
+  const rec = cr ? cr.units : s.units;
+  const units = p.batteryUnitsChosen && p.batteryUnitsChosen > 0 ? p.batteryUnitsChosen : rec;
   const bank = units * b.unitKwh;
   const walk = steadyStateWalk(m.deficit, m.surplus, bank, b);
   const refill = refillCheck(m.deficit, m.surplus, b);
@@ -56,8 +59,14 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
         </div>
         </OwnerOnly>
 
+        {cr && (
+          <div className={cr.units > cr.energy ? 'check warn' : 'check ok'}>
+            <b>{cr.units > cr.energy ? `The C-rate raises the recommendation from ${cr.energy} to ${cr.units} units` : `The C-rate (${b.cRate} C) does not change the recommendation`}</b>
+            <p>For energy: <b>{cr.energy}</b> units. To supply the {fmt(peakHourly)} kW peak at {b.cRate} C: <b>{cr.discharge}</b> units. To recharge fast enough to meet the whole day: <b>{cr.charging ?? 'not reachable by adding units'}</b>{cr.charging == null ? '' : ' units'}.</p>
+          </div>
+        )}
         <div className="kpis">
-          <Kpi accent value={`${units} × ${b.unitKwh}`} unit="kWh" label={`${fmt(bank)} kWh bank, ${fmt((bank * 1000) / b.systemVoltage, 0)} Ah at ${b.systemVoltage} V${units !== s.units ? ` (your choice; recommended ${s.units})` : ''}`} />
+          <Kpi accent value={`${units} × ${b.unitKwh}`} unit="kWh" label={`${fmt(bank)} kWh bank, ${fmt((bank * 1000) / b.systemVoltage, 0)} Ah at ${b.systemVoltage} V${units !== rec ? ` (your choice; recommended ${rec})` : ''}`} />
           <Kpi value={fmt(bank * (b.dodPct / 100), 1)} unit="kWh" label={`Usable at ${b.dodPct}% depth of discharge`} />
           <div className={walk.unmetKwh > 0.005 ? 'kpi bad' : 'kpi good'}><b>{fmt(walk.unmetKwh, 2)}<small> kWh</small></b><span>{walk.unmetKwh > 0.005 ? 'Unmet load on the design day' : 'Unmet load: none'}</span></div>
           <Kpi value={`${fmt(walk.minSocPct, 0)}%`} label={`Lowest charge in the day. At midnight: ${fmt(endPct, 0)}%, carried over from the day before`} />
@@ -144,10 +153,10 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
             {Array.from({ length: 10 }, (_, i) => +((i + 1) / 10).toFixed(1)).map(v => <option key={v} value={v}>{v.toFixed(1)} C</option>)}
             {![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].includes(p.batteryCRate) && <option value={p.batteryCRate}>{p.batteryCRate} C (saved)</option>}
           </select></Field>
-          <Field label="Units to install" unit={units === s.units ? 'auto' : 'set'}><input type="number" step="1" min="0" value={p.batteryUnitsChosen ?? ''} placeholder={String(s.units)} onChange={e => update({ batteryUnitsChosen: e.target.value === '' ? null : Math.max(0, Math.round(+e.target.value)) })} /></Field>
+          <Field label="Units to install" unit={p.batteryUnitsChosen ? 'set' : 'auto'}><input type="number" step="1" min="0" value={p.batteryUnitsChosen ?? ''} placeholder={String(rec)} onChange={e => update({ batteryUnitsChosen: e.target.value === '' ? null : Math.max(0, Math.round(+e.target.value)) })} /></Field>
         </div>
         <label className="toggle"><input type="checkbox" checked={!!p.batteryCRateCheck} onChange={e => update({ batteryCRateCheck: e.target.checked })} /> Check the C-rate (limits how fast the bank charges, and checks discharge against the peaks)</label>
-        {p.batteryUnitsChosen != null && <p className="hint">You set {p.batteryUnitsChosen} units. <button className="link" onClick={() => update({ batteryUnitsChosen: null })}>Go back to the recommended {s.units}</button></p>}
+        {p.batteryUnitsChosen != null && <p className="hint">You set {p.batteryUnitsChosen} units. <button className="link" onClick={() => update({ batteryUnitsChosen: null })}>Go back to the recommended {rec}</button></p>}
       </div>
     </section>
   );

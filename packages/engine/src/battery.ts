@@ -161,3 +161,24 @@ export function dischargeStretchCheck(deficit: Hourly, surplus: Hourly, walkStep
   const endHour = (best.start + best.hours) % 24; // first hour after the stretch
   return { startHour: best.start, endHour, hours: best.hours, neededKwh: best.needed, startKwh, availableKwh, pass: availableKwh >= best.needed - 1e-9 };
 }
+
+/**
+ * Units when the C-rate check is on (Amos, 12 Dec 2026: "the recommended units may change").
+ * The recommendation is the largest of:
+ *  - energy units: Amos's chain (deficit ÷ eff × margin ÷ DoD ÷ unit, rounded up)
+ *  - discharge units: bank × C must cover the peak hourly load → CEILING(peak ÷ (unit × C))
+ *  - charging units: the fewest units, from the energy units up, whose capped charging still meets
+ *    the whole design day (no unmet load) on the repeated day
+ */
+export function unitsWithCRate(deficit: Hourly, surplus: Hourly, peakKw: number, b: BatteryInputs) {
+  const energy = sizeBattery(sum(deficit), b).units;
+  const discharge = b.cRate > 0 ? Math.ceil(peakKw / (b.unitKwh * b.cRate) - 1e-9) : energy;
+  let charging: number | null = null;
+  for (let u = Math.max(1, energy); u <= Math.max(1, energy) * 4 + 4; u++) {
+    const w = steadyStateWalk(deficit, surplus, u * b.unitKwh, { ...b, applyCRate: true });
+    if (w.unmetKwh <= 1e-6) { charging = u; break; }
+  }
+  const units = Math.max(energy, discharge, charging ?? energy);
+  const reason = units === energy ? 'energy' : units === discharge && discharge >= (charging ?? 0) ? 'discharge' : 'charging';
+  return { energy, discharge, charging, units, reason };
+}
