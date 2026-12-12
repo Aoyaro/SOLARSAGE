@@ -61,13 +61,26 @@ export function loggerToNairobi(src: LoadSource): LoadSource {
   const rot = (a: Hourly) => a.map((_, h) => a[(((h - k) % 24) + 24) % 24]);
   const days = (src.days as LoggerDay[]).filter(d => d && Array.isArray(d.hourlyKwh));
   const flat = days.flatMap(d => d.hourlyKwh);
+  // which hours of the timeline were logged: a partial first day is covered at its end, any other partial day at its start
+  const covered = days.flatMap((d, i) => {
+    const c = d.hoursCovered ?? 24;
+    return d.hourlyKwh.map((_, h) => (c >= 24 ? true : i === 0 ? h >= 24 - c : h < c));
+  });
   const shifted = days.map((d, i) => {
     const hourlyKwh = d.hourlyKwh.map((_, h) => flat[i * 24 + h - k] ?? 0);
-    return { ...d, hourlyKwh, totalKwh: hourlyKwh.reduce((a, b) => a + b, 0) };
+    const hoursCovered = d.hourlyKwh.filter((_, h) => covered[i * 24 + h - k] ?? false).length;
+    return { ...d, hourlyKwh, hoursCovered, totalKwh: hourlyKwh.reduce((a, b) => a + b, 0) };
   });
+  const move = (iso?: string) => {
+    const m = iso?.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    if (!m) return iso;
+    const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] + k, +m[5]));
+    const p2 = (n: number) => String(n).padStart(2, '0');
+    return `${t.getUTCFullYear()}-${p2(t.getUTCMonth() + 1)}-${p2(t.getUTCDate())} ${p2(t.getUTCHours())}:${p2(t.getUTCMinutes())}`;
+  };
   const peak = shifted.reduce((b, d) => (d.totalKwh! > b.totalKwh! ? d : b), shifted[0]);
   return {
-    ...src, utcOffsetHours: NAIROBI_OFFSET_HOURS, averageDay: rot(src.averageDay), days: shifted,
+    ...src, utcOffsetHours: NAIROBI_OFFSET_HOURS, averageDay: rot(src.averageDay), days: shifted, startIso: move(src.startIso), endIso: move(src.endIso), timezoneName: 'Africa/Nairobi',
     peakDayDate: peak?.date ?? src.peakDayDate, peakDayKwh: peak?.totalKwh ?? src.peakDayKwh,
     ...({ originalUtcOffsetHours: from } as object)
   };

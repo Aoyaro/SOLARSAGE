@@ -30,6 +30,14 @@ seriescalc (v5_3, aspect = bearing − 180), averages by Nairobi hour per month 
 Browsers cannot call PVGIS directly, so the app always goes through this function. To host the web app elsewhere,
 build with `VITE_API_BASE=https://<vercel-app>/api/`. `supabase/functions/pvgis` is an older passthrough, kept for reference.
 
+## Load (step 3 in the brief)
+
+Three ways in: appliance schedule (windows include both end hours), 24 typed or pasted hourly values, or a logger file.
+Fluke `.fel` project files are read in the browser (`packages/engine/src/fluke.ts`: OLE container, parquet `_71` 5-minute
+demand, fallback `_70` 10-second power). PEL, Megger, HIT and other loggers come in as CSV with a column check
+(`logger.ts`: separate date/time columns, W/kW/Wh/kWh, meter registers). Everything is put on Nairobi time (GMT+3);
+average day = all logged energy ÷ days logged, partial days included, as in the Muse app.
+
 ## Tests
 
 ```

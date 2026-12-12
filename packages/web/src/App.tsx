@@ -4,6 +4,8 @@ import { fetchGeneration, generationFromFile, pvgisDirectUrl } from './pvgisClie
 import { EChart, monthlyOption, heatmapOption, dayOption, MONTHS } from './charts';
 import { SiteMap } from './SiteMap';
 import { acmeTestGeneration } from './testData';
+import { LoadStep } from './Load';
+import { Field, Kpi } from './ui';
 
 const STORE = 'solarsage.projects.v1';
 const STEPS = ['Site', 'Generation', 'Load', 'Hourly match', 'Battery', 'Inverter', 'Panels', 'Priced BoQ'];
@@ -28,6 +30,8 @@ export default function App() {
   const p = projects.find(x => x.id === curId) ?? projects[0];
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [notes, setNotes] = useState<string[]>([]);
+  const [step, setStep] = useState(() => (location.hash === '#load' ? 2 : 1));
+  const go = (i: number) => { setStep(i); history.replaceState(null, '', i === 2 ? '#load' : '#site'); window.scrollTo({ top: 0 }); };
   const [nonce, setNonce] = useState(0);
   const [, tick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null), pvRef = useRef<HTMLInputElement>(null);
@@ -105,11 +109,19 @@ export default function App() {
       </header>
 
       <nav className="steps" aria-label="Design steps">
-        {STEPS.map((s, i) => <div key={s} className={i < 2 ? 'step on' : 'step'} aria-current={i === 1 ? 'step' : undefined}><i>{i + 1}</i><span>{s}</span></div>)}
+        {STEPS.map((s, i) => i < 3
+          ? <button key={s} className="step on" aria-current={(step === 2 ? i === 2 : i < 2) ? 'step' : undefined} onClick={() => go(i === 2 ? 2 : 1)}><i>{i + 1}</i><span>{s}</span></button>
+          : <div key={s} className="step" title="Coming in a later step"><i>{i + 1}</i><span>{s}</span></div>)}
       </nav>
 
       {notes.length > 0 && <div className="notes" role="status"><div>{notes.map((n, i) => <p key={i}>{n}</p>)}</div><button className="link" onClick={() => setNotes([])}>Dismiss</button></div>}
 
+      {step === 2 ? (
+        <main className="page">
+          <LoadStep p={p} update={update} solar={day ? day.kw.map(v => v * scale) : null} solarName={day ? `${day.label} at ${p.trialKwp} kWp` : ''} />
+          <div className="next"><button onClick={() => go(1)}>Back to site and generation</button></div>
+        </main>
+      ) : (
       <main className="grid">
         <aside className="card site">
           <div className="card-h"><h2>Site</h2><span className="tag">Step 1</span></div>
@@ -218,18 +230,12 @@ export default function App() {
             )}
             {g?.source !== 'test-data' && <button className="ghost" onClick={() => { update({ generation: acmeTestGeneration() }); setStatus({ kind: 'ok' }); }}>Use test data instead</button>}
           </div>
+          <div className="next"><button className="pri" onClick={() => go(2)}>Next: load</button></div>
         </section>
       </main>
+      )}
     </div>
   );
-}
-
-function Field({ label, unit, children }: { label: string; unit?: string; children: React.ReactNode }) {
-  return <label className="field"><span>{label}</span><div className="inp">{children}{unit && <em>{unit}</em>}</div></label>;
-}
-
-function Kpi({ value, unit, label, accent }: { value: string; unit?: string; label: string; accent?: boolean }) {
-  return <div className={accent ? 'kpi accent' : 'kpi'}><b>{value}{unit && <small> {unit}</small>}</b><span>{label}</span></div>;
 }
 
 /** Plan view of the array's facing direction and tilt. */

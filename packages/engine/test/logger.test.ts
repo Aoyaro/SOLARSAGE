@@ -1,0 +1,133 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import * as CFB from 'cfb';
+import { parquetWriteBuffer } from 'hyparquet-writer';
+import {
+  importMuseExport, loggerFromIntervals, parseHourlyPaste, parseCsv, guessCsvColumns, csvToIntervals, parseTimestamp,
+  type LoggerDay, type IntervalRow
+} from '../src';
+import { readFlukeFel } from '../src/fluke';
+
+const saved = JSON.parse(readFileSync(new URL('../fixtures/saved-projects.json', import.meta.url), 'utf8'));
+const museHead = importMuseExport(saved, { toNairobiTime: false }).projects.find(p => p.name === 'HEAD OFFICE')!.loadSource!;
+const nairobiHead = importMuseExport(saved).projects.find(p => p.name === 'HEAD OFFICE')!.loadSource!;
+
+/** 5-minute rows rebuilt from Muse's hourly data (decoded at UTC+1): each hour split into 12 equal parts. */
+function rowsFromMuse(): IntervalRow[] {
+  const rows: IntervalRow[] = [];
+  for (const d of museHead.days as LoggerDay[]) {
+    const [y, m, dd] = d.date.split('-').map(Number);
+    d.hourlyKwh.forEach((kwh, h) => {
+      if (kwh <= 0) return;
+      for (let k = 0; k < 12; k++) rows.push({ tMs: Date.UTC(y, m - 1, dd, h, k * 5) - 1 * 3600e3, wh: (kwh * 1000) / 12 });
+    });
+  }
+  return rows;
+}
+
+const close = (a: number[], b: number[], tol = 1e-6) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], -Math.log10(tol)));
+
+describe('Logger intervals to hourly load (Nairobi time)', () => {
+  it('Pamela Mwango: 337.68 kWh over 7 days = 48.24 kWh/day, same as the Muse data moved to Nairobi time', () => {
+    const s = loggerFromIntervals(rowsFromMuse(), { kind: 'test' });
+    expect(s.daysLogged).toBe(7);
+    expect(s.totalKwh!).toBeCloseTo(337.68, 1);
+    expect(s.avgKwhPerDay!).toBeCloseTo(48.24, 2);
+    expect(s.intervalSec).toBe(300);
+    close(s.averageDay, nairobiHead.averageDay, 1e-3);
+    const days = s.days as LoggerDay[], ref = nairobiHead.days as LoggerDay[];
+    expect(days.map(d => d.date)).toEqual(ref.map(d => d.date));
+    days.forEach((d, i) => close(d.hourlyKwh, ref[i].hourlyKwh, 1e-3));
+    expect(s.peakDayDate).toBe(nairobiHead.peakDayDate);
+    expect(s.timezoneName).toBe('Africa/Nairobi');
+  });
+});
+
+describe('Fluke .fel container', () => {
+  it('reads the 5-minute demand stream from an OLE file with parquet inside', async () => {
+    const rows = rowsFromMuse();
+    const toFiletime = (ms: number) => (BigInt(ms) + 11644473600000n) * 10000n;
+    const pq = parquetWriteBuffer({ columnData: [
+      { name: 'timestamp_start', data: rows.map(r => toFiletime(r.tMs)), type: 'INT64' },
+      { name: 'timestamp_end', data: rows.map(r => toFiletime(r.tMs + 300e3)), type: 'INT64' },
+      { name: 'energy_active_total', data: rows.map(r => r.wh), type: 'DOUBLE' },
+      { name: 'voltage_rms_an', data: rows.map(() => 241), type: 'DOUBLE' }
+    ] });
+    const doc = CFB.utils.cfb_new();
+    CFB.utils.cfb_add(doc, 'project.xml', new TextEncoder().encode('<Project><Description>PAMELA MWANGO</Description><Instrument>FLUKE 1734</Instrument><SerialNumber>60593502</SerialNumber></Project>'));
+    CFB.utils.cfb_add(doc, 'session#1/session#1_71.parquet', new Uint8Array(pq));
+    const fel = CFB.write(doc, { type: 'array' }) as unknown as number[];
+    const { source } = await readFlukeFel(Uint8Array.from(fel), 'ES.121.fel');
+    expect(source.instrument).toBe('FLUKE 1734 SN 60593502');
+    expect(source.description).toBe('PAMELA MWANGO');
+    expect(source.totalKwh!).toBeCloseTo(337.68, 1);
+    expect(source.avgKwhPerDay!).toBeCloseTo(48.24, 2);
+    close(source.averageDay, nairobiHead.averageDay, 1e-3);
+  });
+
+  it('refuses a file that is not an OLE container', async () => {
+    await expect(readFlukeFel(new TextEncoder().encode('time,kWh\n'), 'x.csv')).rejects.toThrow(/not a Fluke/);
+  });
+});
+
+describe('Typed and CSV load', () => {
+  it('pastes 24 values from a spreadsheet column or a row', () => {
+    const v = Array.from({ length: 24 }, (_, h) => (h % 5) + 0.5);
+    expect(parseHourlyPaste(v.join('\n'))).toEqual(v);
+    expect(parseHourlyPaste(v.join('\t'))).toEqual(v);
+    expect(() => parseHourlyPaste('1 2 3')).toThrow(/exactly 24/);
+  });
+
+  it('reads day-first Nairobi timestamps', () => {
+    expect(parseTimestamp('08/10/2026 13:05')).toBe(Date.UTC(2026, 9, 8, 10, 5));
+    expect(parseTimestamp('2026-10-08 13:05:00')).toBe(Date.UTC(2026, 9, 8, 10, 5));
+    expect(parseTimestamp('10/08/2026 1:05 PM', false)).toBe(Date.UTC(2026, 9, 8, 10, 5));
+  });
+
+  it('CSV with average power (W) per 10 minutes: one hour at 6 kW = 6 kWh', () => {
+    const lines = ['Date/Time;P total (W);PF'];
+    for (let k = 0; k < 6; k++) lines.push(`08/10/2026 13:${k}0:00;6000;0,9`);
+    const t = parseCsv(lines.join('\n'));
+    const g = guessCsvColumns(t);
+    expect(g).toEqual({ timeCol: 0, valueCol: 1, unit: 'W' });
+    const r = csvToIntervals(t, g);
+    expect(r.intervalSec).toBe(600);
+    const s = loggerFromIntervals(r.rows, { kind: 'csv' });
+    expect(s.days.length).toBe(1);
+    expect((s.days[0] as LoggerDay).hourlyKwh[13]).toBeCloseTo(6, 6);
+    expect(s.peakKw!).toBeCloseTo(6, 6);
+  });
+
+  it('CSV with date and time in separate columns (PEL style)', () => {
+    const lines = ['Date;Time;P total (W);PF'];
+    for (let k = 0; k < 6; k++) lines.push(`08/10/2026;13:${k}0:00;3000;0,9`);
+    const t = parseCsv(lines.join('\n'));
+    const g = guessCsvColumns(t);
+    expect(g).toEqual({ timeCol: 0, valueCol: 2, unit: 'W' });
+    const s = loggerFromIntervals(csvToIntervals(t, g).rows, { kind: 'csv' });
+    expect((s.days[0] as LoggerDay).hourlyKwh[13]).toBeCloseTo(3, 6);
+  });
+
+  it('CSV meter register (kWh only ever grows) uses the differences', () => {
+    const lines = ['Timestamp,Energy import kWh'];
+    for (let k = 0; k <= 24; k++) lines.push(`2026-10-08 ${String(Math.floor(k * 15 / 60) + 8).padStart(2, '0')}:${String((k * 15) % 60).padStart(2, '0')},${(15230 + k * 0.5).toFixed(2)}`);
+    const t = parseCsv(lines.join('\n'));
+    const g = guessCsvColumns(t);
+    expect(g.unit).toBe('kWh');
+    const r = csvToIntervals(t, g);
+    expect(r.cumulative).toBe(true);
+    const s = loggerFromIntervals(r.rows, { kind: 'csv' });
+    expect(s.totalKwh!).toBeCloseTo(12, 6);
+    expect(s.peakKw!).toBeCloseTo(2, 6);
+  });
+});
+
+describe('Muse logger moved to Nairobi time', () => {
+  it('shifts the logged period and marks the first and last days as partial', () => {
+    expect(nairobiHead.startIso).toBe('2026-10-08 02:36');
+    expect(nairobiHead.endIso).toBe('2026-10-14 21:35');
+    const d = nairobiHead.days as LoggerDay[];
+    expect(d[0].hoursCovered).toBe(22);
+    expect(d[1].hoursCovered).toBe(24);
+  });
+});

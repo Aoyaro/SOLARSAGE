@@ -4,6 +4,19 @@
   "private": true,
   "type": "module",
   "main": "src/index.ts",
-  "scripts": { "test": "vitest run", "typecheck": "tsc --noEmit" },
-  "devDependencies": { "typescript": "5.9.3", "vitest": "3.2.4", "@types/node": "22.15.0" }
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.0",
+    "hyparquet-writer": "0.18.9",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  },
+  "dependencies": {
+    "cfb": "1.2.2",
+    "hyparquet": "1.35.1",
+    "hyparquet-compressors": "1.1.5"
+  }
 }

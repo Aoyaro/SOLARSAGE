@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart, HeatmapChart } from 'echarts/charts';
-import { GridComponent, TooltipComponent, VisualMapComponent, MarkLineComponent, LegendComponent } from 'echarts/components';
+import { GridComponent, TooltipComponent, VisualMapComponent, MarkLineComponent, MarkAreaComponent, LegendComponent } from 'echarts/components';
 import { SVGRenderer } from 'echarts/renderers';
 
-echarts.use([BarChart, LineChart, HeatmapChart, GridComponent, TooltipComponent, VisualMapComponent, MarkLineComponent, LegendComponent, SVGRenderer]);
+echarts.use([BarChart, LineChart, HeatmapChart, GridComponent, TooltipComponent, VisualMapComponent, MarkLineComponent, MarkAreaComponent, LegendComponent, SVGRenderer]);
 
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
+export const HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
 
 const C = { ink: '#14161a', mute: '#6b7078', line: '#e4e6ea', sun: '#ffb800', sun2: '#ff7a00', worst: '#d92d20' };
 const font = { fontFamily: 'Hanken Grotesk, system-ui, sans-serif' };
@@ -100,4 +100,77 @@ export function dayOption(series: { name: string; kw: number[]; kind: 'area' | '
       };
     })
   };
+}
+
+const LOAD = '#2f54eb';
+
+/** The 24-hour load as bars (kWh in each hour = average kW), with the solar design day as an area and night shaded. */
+export function loadDayOption(load: number[], solar: number[] | null, solarName: string): echarts.EChartsCoreOption {
+  const series: any[] = [{
+    name: 'Load', type: 'bar', barWidth: '62%', color: LOAD, data: load.map(v => +v.toFixed(3)), z: 2,
+    itemStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: LOAD }, { offset: 1, color: '#85a5ff' }]), borderRadius: [4, 4, 0, 0] },
+    markArea: { silent: true, itemStyle: { color: 'rgba(20,22,26,0.045)' }, label: { color: C.mute, fontSize: 11, position: 'insideTop', ...font },
+      data: [[{ name: 'Night', xAxis: '18:00' }, { xAxis: '23:00' }], [{ name: 'Night', xAxis: '00:00' }, { xAxis: '05:00' }]] }
+  }];
+  if (solar) series.push({
+    name: solarName, type: 'line', smooth: 0.35, symbol: 'none', data: solar.map(v => +v.toFixed(3)), z: 3,
+    color: C.sun2, itemStyle: { color: C.sun2 }, lineStyle: { color: C.sun2, width: 2.5 },
+    areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(255,184,0,0.35)' }, { offset: 1, color: 'rgba(255,184,0,0.02)' }]) }
+  });
+  return {
+    animationDuration: 500, textStyle: font,
+    legend: { top: 0, left: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 8, textStyle: { color: C.mute, ...font } },
+    grid: { left: 44, right: 16, top: 52, bottom: 28 },
+    tooltip: { ...tooltip, trigger: 'axis', valueFormatter: (v: number) => `${v.toFixed(2)} kW` },
+    xAxis: { type: 'category', data: HOURS, ...axis, axisLabel: { ...axis.axisLabel, interval: 2 }, splitLine: { show: false } },
+    yAxis: { type: 'value', name: 'kW', nameTextStyle: { color: C.mute, align: 'left' }, ...axis },
+    series
+  };
+}
+
+/** Energy per logged day; partial days are paler; the chosen day is outlined. */
+export function dailyTotalsOption(days: { date: string; total: number; hours: number }[], selected: string | null, avg: number): echarts.EChartsCoreOption {
+  const max = Math.max(...days.map(d => d.total));
+  return {
+    animationDuration: 500, textStyle: font,
+    grid: { left: 44, right: 16, top: 30, bottom: 28 },
+    tooltip: { ...tooltip, trigger: 'item', formatter: (p: any) => { const d = days[p.dataIndex]; return `<b>${dayLabel(d.date)}</b><br/>${d.total.toFixed(2)} kWh${d.hours < 24 ? `<br/>Partial day: ${d.hours} h logged` : ''}`; } },
+    xAxis: { type: 'category', data: days.map(d => dayLabel(d.date, true)), ...axis, splitLine: { show: false } },
+    yAxis: { type: 'value', name: 'kWh/day', nameTextStyle: { color: C.mute, align: 'left' }, ...axis },
+    series: [{
+      type: 'bar', barWidth: '56%',
+      data: days.map(d => ({
+        value: +d.total.toFixed(2),
+        itemStyle: { borderRadius: [6, 6, 0, 0], color: d.total === max ? C.ink : LOAD, opacity: d.hours < 24 ? 0.4 : selected && selected !== d.date ? 0.65 : 1,
+          borderColor: selected === d.date ? C.sun2 : 'transparent', borderWidth: selected === d.date ? 3 : 0 },
+        label: { show: d.total === max || selected === d.date, position: 'top', fontWeight: 700, color: C.ink, formatter: (x: any) => x.value.toFixed(1) }
+      })),
+      markLine: { symbol: 'none', silent: true, lineStyle: { color: C.sun2, type: 'dashed', width: 1.5 }, label: { formatter: `Average ${avg.toFixed(2)}`, color: C.sun2, position: 'insideEndTop', fontWeight: 700 }, data: [{ yAxis: avg }] }
+    }]
+  };
+}
+
+/** Logged day × hour heatmap, kWh in each hour. */
+export function loggedHeatmapOption(days: { date: string; kwh: number[] }[]): echarts.EChartsCoreOption {
+  const data: [number, number, number][] = [];
+  let max = 0;
+  days.forEach((d, i) => d.kwh.forEach((v, h) => { data.push([h, i, +v.toFixed(2)]); max = Math.max(max, v); }));
+  return {
+    textStyle: font,
+    grid: { left: 70, right: 16, top: 8, bottom: 62 },
+    tooltip: { ...tooltip, formatter: (p: any) => `<b>${dayLabel(days[p.value[1]].date)}, ${HOURS[p.value[0]]}</b><br/>${p.value[2].toFixed(2)} kWh` },
+    xAxis: { type: 'category', data: HOURS, ...axis, axisLabel: { ...axis.axisLabel, interval: 2 }, splitLine: { show: false } },
+    yAxis: { type: 'category', data: days.map(d => dayLabel(d.date, true)), inverse: true, ...axis, splitLine: { show: false } },
+    visualMap: { min: 0, max: +max.toFixed(1), calculable: false, orient: 'horizontal', left: 'center', bottom: 0, itemWidth: 12, itemHeight: 200,
+      text: [`${max.toFixed(1)} kWh`, '0'], textStyle: { color: C.mute, ...font },
+      inRange: { color: ['#f4f5f7', '#d6e4ff', '#85a5ff', '#2f54eb', '#10239e', '#061178'] } },
+    series: [{ type: 'heatmap', data, itemStyle: { borderColor: '#fff', borderWidth: 1, borderRadius: 2 } }]
+  };
+}
+
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export function dayLabel(iso: string, short = false) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const wd = WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  return short ? `${wd} ${d}` : `${wd} ${d} ${MONTHS[m - 1]} ${y}`;
 }
