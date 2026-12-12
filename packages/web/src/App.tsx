@@ -6,6 +6,7 @@ import { SiteMap } from './SiteMap';
 import { acmeTestGeneration } from './testData';
 import { LoadStep } from './Load';
 import { MatchStep } from './Match';
+import { BatteryStep } from './Battery';
 import { Field, Kpi } from './ui';
 
 const STORE = 'solarsage.projects.v1';
@@ -31,8 +32,8 @@ export default function App() {
   const p = projects.find(x => x.id === curId) ?? projects[0];
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [notes, setNotes] = useState<string[]>([]);
-  const [step, setStep] = useState(() => ({ '#load': 2, '#match': 3 } as Record<string, number>)[location.hash] ?? 1);
-  const go = (i: number) => { setStep(i); history.replaceState(null, '', ['#site', '#site', '#load', '#match'][i]); window.scrollTo({ top: 0 }); };
+  const [step, setStep] = useState(() => ({ '#load': 2, '#match': 3, '#battery': 4 } as Record<string, number>)[location.hash] ?? 1);
+  const go = (i: number) => { setStep(i); history.replaceState(null, '', ['#site', '#site', '#load', '#match', '#battery'][i]); window.scrollTo({ top: 0 }); };
   const [nonce, setNonce] = useState(0);
   const [, tick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null), pvRef = useRef<HTMLInputElement>(null);
@@ -110,17 +111,22 @@ export default function App() {
       </header>
 
       <nav className="steps" aria-label="Design steps">
-        {STEPS.map((s, i) => i < 4
+        {STEPS.map((s, i) => i < 5
           ? <button key={s} className="step on" aria-current={(step >= 2 ? i === step : i < 2) ? 'step' : undefined} onClick={() => go(Math.max(1, i))}><i>{i + 1}</i><span>{s}</span></button>
           : <div key={s} className="step" title="Coming in a later step"><i>{i + 1}</i><span>{s}</span></div>)}
       </nav>
 
       {notes.length > 0 && <div className="notes" role="status"><div>{notes.map((n, i) => <p key={i}>{n}</p>)}</div><button className="link" onClick={() => setNotes([])}>Dismiss</button></div>}
 
-      {step === 3 ? (
+      {step === 4 ? (
+        <main className="page">
+          <BatteryStep p={p} update={update} day={day} go={go} />
+          <div className="next"><button onClick={() => go(3)}>Back to hourly match</button></div>
+        </main>
+      ) : step === 3 ? (
         <main className="page">
           <MatchStep p={p} update={update} g={g?.monthlyDays ? g : null} day={day} go={go} />
-          <div className="next"><button onClick={() => go(2)}>Back to load</button></div>
+          <div className="next"><button onClick={() => go(2)}>Back to load</button><button className="pri" onClick={() => go(4)}>Next: battery</button></div>
         </main>
       ) : step === 2 ? (
         <main className="page">

@@ -1,0 +1,135 @@
+import { useMemo, useState } from 'react';
+import {
+  hourlyMatch, projectLoad, scheduleToHourly, sizeBattery, socWalk, overnightCheck, dischargeCheck, loadStats,
+  type Project, type BatteryInputs
+} from '@solarsage/engine';
+import { EChart, socOption, HOURS } from './charts';
+import { Field, Kpi } from './ui';
+
+const fmt = (v: number, d = 2) => v.toLocaleString('en-KE', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Partial<Project>) => void; day: { kw: number[]; label: string } | null; go: (i: number) => void }) {
+  const [showWalk, setShowWalk] = useState(false);
+  const load = useMemo(() => { try { return projectLoad(p, scheduleToHourly); } catch { return null; } }, [p]);
+  const ref = p.generation?.inputPeakKwp ?? p.refKwp;
+  const b: BatteryInputs = {
+    unitKwh: p.batteryUnitKwh, systemVoltage: p.batterySystemVoltage, dodPct: p.batteryDodPct, invEffPct: p.batteryInvEffPct,
+    marginPct: p.batteryMarginPct, autonomyDays: p.batteryAutonomyDays, cRate: p.batteryCRate, startSocPct: p.batteryStartSocPct
+  };
+  const m = useMemo(() => (load && day ? hourlyMatch(load, day.kw, ref, p.trialKwp) : null), [load, day, ref, p.trialKwp]);
+  if (!day) return <div className="card"><div className="empty"><p>Generation is needed first.</p><button className="pri" onClick={() => go(1)}>Go to site and generation</button></div></div>;
+  if (!load || !m || m.totals.load <= 0) return <div className="card"><div className="empty"><p>The load in use is empty.</p><button className="pri" onClick={() => go(2)}>Go to load</button></div></div>;
+
+  const s = sizeBattery(m.totals.deficit, b);
+  const units = p.batteryUnitsChosen && p.batteryUnitsChosen > 0 ? p.batteryUnitsChosen : s.units;
+  const bank = units * b.unitKwh;
+  const walk = socWalk(m.deficit, m.surplus, bank, b);
+  const at18 = walk.steps[17].endKwh; // energy in the bank when the 18:00 hour starts
+  const night = overnightCheck(m.deficit, at18, bank, b);
+  const peak = loadStats(load).peakKw;
+  const intervalPeak = p.loadMode === 'logger' ? p.loadSource?.peakKw : undefined;
+  const dis = dischargeCheck(bank, b.cRate, peak);
+  const disInt = intervalPeak != null ? dischargeCheck(bank, b.cRate, intervalPeak) : null;
+  const floorPct = 100 - b.dodPct;
+  const endPct = walk.steps[23].socPct;
+  const chart = socOption(walk.steps, floorPct, b.startSocPct);
+  const num = (k: keyof Project, min = 0) => (e: React.ChangeEvent<HTMLInputElement>) => { const v = parseFloat(e.target.value); if (isFinite(v) && v >= min) update({ [k]: v } as Partial<Project>); };
+
+  return (
+    <section className="load">
+      <div className="card">
+        <div className="card-h"><h2>Battery <small>Sized from the energy drawn on the design day</small></h2><span className="tag">Step 5</span></div>
+        <p className="hint">Design day: <b>{day.label}</b> at {p.trialKwp} kWp. Energy drawn from the battery = the hourly-match deficit, <b>{fmt(m.totals.deficit)} kWh</b>. <button className="link" onClick={() => go(3)}>Change in hourly match</button></p>
+
+        <div className="chain" aria-label="Battery sizing working">
+          <Link v={fmt(s.drawnKwh)} u="kWh" t="Drawn from battery" />
+          <Op o={`÷ ${fmt(b.invEffPct / 100, 2)}`} t="inverter efficiency" />
+          <Link v={fmt(s.neededKwh)} u="kWh" t="Energy needed" />
+          <Op o={`× ${fmt(1 + b.marginPct / 100, 2)}`} t={`${b.marginPct}% margin`} />
+          <Link v={fmt(s.usableKwh)} u="kWh" t="Usable bank" />
+          <Op o={`÷ ${fmt(b.dodPct / 100, 2)}`} t="depth of discharge" />
+          <Link v={fmt(s.installedKwh)} u="kWh" t="Installed bank" />
+          <Op o={`÷ ${b.unitKwh}, round up`} t="unit size" />
+          <Link accent v={String(s.units)} u="units" t={`= ${fmt(s.bankKwh)} kWh installed`} />
+        </div>
+
+        <div className="kpis">
+          <Kpi accent value={`${units} × ${b.unitKwh}`} unit="kWh" label={`${fmt(bank)} kWh bank, ${fmt((bank * 1000) / b.systemVoltage, 0)} Ah at ${b.systemVoltage} V${units !== s.units ? ` (your choice; recommended ${s.units})` : ''}`} />
+          <Kpi value={fmt(bank * (b.dodPct / 100), 1)} unit="kWh" label={`Usable at ${b.dodPct}% depth of discharge`} />
+          <div className={walk.unmetKwh > 0.005 ? 'kpi bad' : 'kpi good'}><b>{fmt(walk.unmetKwh, 2)}<small> kWh</small></b><span>{walk.unmetKwh > 0.005 ? 'Unmet load on the design day' : 'Unmet load: none'}</span></div>
+          <Kpi value={`${fmt(walk.minSocPct, 0)}% → ${fmt(endPct, 0)}%`} label={`Lowest charge, and charge at midnight (started at ${b.startSocPct}%)`} />
+        </div>
+      </div>
+
+      <div className="two">
+        <div className="card">
+          <div className="ch-h"><h3>Charge through the day</h3><span className="hint">Floor = 100% − DoD = {floorPct}%</span></div>
+          <EChart option={chart} height={320} label="Battery state of charge through the day" />
+          <button className="link" onClick={() => setShowWalk(x => !x)}>{showWalk ? 'Hide the hourly working' : 'Show the hourly working'}</button>
+          {showWalk && (
+            <div className="tbl work"><table>
+              <thead><tr><th>Hour</th><th>Start</th><th>Charged</th><th>Drawn</th><th>Unmet</th><th>End</th><th>Charge</th></tr></thead>
+              <tbody>{walk.steps.map(x => (
+                <tr key={x.hour}><td>{HOURS[x.hour]}</td><td>{fmt(x.startKwh)}</td><td className={x.charged > 0 ? 'pos' : ''}>{fmt(x.charged)}</td>
+                  <td className={x.discharged > 0 ? 'neg' : ''}>{fmt(x.discharged)}</td><td className={x.unmet > 0 ? 'neg' : ''}>{fmt(x.unmet)}</td><td>{fmt(x.endKwh)}</td><td>{fmt(x.socPct, 0)}%</td></tr>
+              ))}</tbody>
+            </table><p className="hint">kWh in the bank. Drawn = deficit ÷ {b.invEffPct / 100}. The bank never goes below the {floorPct}% floor; anything more is unmet.</p></div>
+          )}
+        </div>
+
+        <div className="card">
+          <div className="ch-h"><h3>Checks</h3><span className="hint">Flagged for you to decide; nothing is changed automatically</span></div>
+          <label className="toggle"><input type="checkbox" checked={p.overnightCheckEnabled} onChange={e => update({ overnightCheckEnabled: e.target.checked })} /> Overnight stretch, 18:00 to 06:00</label>
+          {p.overnightCheckEnabled && (
+            <div className={night.pass ? 'check ok' : 'check fail'}>
+              <b>{night.pass ? 'Passes' : 'Fails'}</b>
+              <p>Needed overnight: <b>{fmt(night.neededKwh)} kWh</b> (deficit 18:00–06:00).<br />
+                Available: ({fmt(at18)} kWh in the bank at 18:00 − {fmt(bank * floorPct / 100)} kWh floor) × {b.invEffPct / 100} = <b>{fmt(night.availableKwh)} kWh</b>.</p>
+            </div>
+          )}
+          <div className={dis.pass ? 'check ok' : 'check fail'}>
+            <b>Discharge rate {dis.pass ? 'covers' : 'is below'} the peak hourly load</b>
+            <p>{fmt(bank)} kWh × {b.cRate} C = <b>{fmt(dis.maxKw)} kW</b> against a peak hourly load of <b>{fmt(dis.peakKw)} kW</b>.</p>
+          </div>
+          {disInt && (
+            <div className={disInt.pass ? 'check ok' : 'check warn'}>
+              <b>Short peaks: {disInt.pass ? 'covered' : 'above the discharge rate'}</b>
+              <p>The logger's highest {p.loadSource?.intervalSec ? `${Math.round(p.loadSource.intervalSec / 60)}-minute` : 'interval'} demand was <b>{fmt(disInt.peakKw)} kW</b>.{!disInt.pass && ' Check the battery datasheet for its peak (surge) discharge, or add units.'}</p>
+            </div>
+          )}
+          {walk.unmetKwh > 0.005 && (() => {
+            const hrs = walk.steps.filter(x => x.unmet > 0.0005).map(x => HOURS[x.hour]);
+            return <div className="check fail"><b>The bank reaches its {floorPct}% floor</b><p><b>{fmt(walk.unmetKwh)} kWh</b> of load is not met, at {hrs.join(', ')}. The bank started the day at {b.startSocPct}% charge. Raise the starting charge, add units, or accept it.</p></div>;
+          })()}
+          {endPct + 0.5 < b.startSocPct && <div className="check warn"><b>The bank ends the day lower than it started</b><p>{fmt(endPct, 0)}% at midnight against a {b.startSocPct}% start, so it would run lower each day on repeated design days.</p></div>}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-h"><h2>Battery settings</h2><span className="hint">Saved with the project</span></div>
+        <div className="f4">
+          <Field label="Unit size" unit="kWh"><input type="number" step="0.01" min="0.1" value={p.batteryUnitKwh} onChange={num('batteryUnitKwh', 0.1)} /></Field>
+          <Field label="System voltage" unit="V"><input type="number" step="1" min="12" value={p.batterySystemVoltage} onChange={num('batterySystemVoltage', 12)} /></Field>
+          <Field label="Depth of discharge" unit="%"><input type="number" step="1" min="10" max="100" value={p.batteryDodPct} onChange={num('batteryDodPct', 10)} /></Field>
+          <Field label="Inverter efficiency" unit="%"><input type="number" step="0.5" min="50" max="100" value={p.batteryInvEffPct} onChange={num('batteryInvEffPct', 50)} /></Field>
+          <Field label="Margin" unit="%"><input type="number" step="1" min="0" value={p.batteryMarginPct} onChange={num('batteryMarginPct')} /></Field>
+          <Field label="C-rate (discharge)" unit="C"><input type="number" step="0.1" min="0.1" value={p.batteryCRate} onChange={num('batteryCRate', 0.1)} /></Field>
+          <Field label="Units to install" unit={units === s.units ? 'auto' : 'set'}><input type="number" step="1" min="0" value={p.batteryUnitsChosen ?? ''} placeholder={String(s.units)} onChange={e => update({ batteryUnitsChosen: e.target.value === '' ? null : Math.max(0, Math.round(+e.target.value)) })} /></Field>
+        </div>
+        <div className="soc">
+          <Field label="Charge at the start of the day (00:00)" unit="%"><input type="number" min="0" max="100" step="1" value={p.batteryStartSocPct} onChange={num('batteryStartSocPct')} /></Field>
+          <input type="range" aria-label="Starting charge" min={floorPct} max="100" step="1" value={p.batteryStartSocPct} onChange={e => update({ batteryStartSocPct: +e.target.value })} />
+          <div className="seg">{[50, 80, 100].map(v => <button key={v} aria-pressed={p.batteryStartSocPct === v} onClick={() => update({ batteryStartSocPct: v })}>{v}%</button>)}</div>
+        </div>
+        {p.batteryUnitsChosen != null && <p className="hint">You set {p.batteryUnitsChosen} units. <button className="link" onClick={() => update({ batteryUnitsChosen: null })}>Go back to the recommended {s.units}</button></p>}
+      </div>
+    </section>
+  );
+}
+
+function Link({ v, u, t, accent }: { v: string; u: string; t: string; accent?: boolean }) {
+  return <div className={accent ? 'ln accent' : 'ln'}><b>{v}<small> {u}</small></b><span>{t}</span></div>;
+}
+function Op({ o, t }: { o: string; t: string }) {
+  return <div className="op"><b>{o}</b><span>{t}</span></div>;
+}

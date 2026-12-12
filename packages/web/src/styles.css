@@ -113,3 +113,20 @@ button.chip{min-height:34px;padding:4px 12px;border-radius:20px;font-size:13px;f
 .ch-h{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline;margin-bottom:6px}
 .inuse{font-style:normal;font-size:11px;font-weight:700;background:var(--ok);color:#fff;border-radius:20px;padding:2px 8px;margin-left:8px;vertical-align:2px}
 .notes.inline{margin:0 0 14px;align-items:center}
+.chain{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:14px 0 16px}
+.chain .ln{border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-width:120px}
+.chain .ln b{display:block;font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}.chain .ln b small{font-size:13px;color:var(--mute)}
+.chain .ln span{font-size:12px;color:var(--mute)}
+.chain .ln.accent{background:linear-gradient(135deg,#ffd23f,#ffb800);border-color:transparent}.chain .ln.accent span{color:var(--ink)}
+.chain .op{display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 4px;min-width:70px}
+.chain .op b{font-size:17px;color:var(--sun2);white-space:nowrap}.chain .op span{font-size:11px;color:var(--mute);text-align:center}
+.f4{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.soc{display:grid;grid-template-columns:260px minmax(0,1fr) auto;gap:16px;align-items:end;margin-top:14px}
+@media(max-width:800px){.soc{grid-template-columns:minmax(0,1fr)}}
+.soc input[type=range]{min-height:0;padding:0;border:0;accent-color:var(--sun2);height:44px}
+.check{border-radius:12px;padding:12px 14px;margin:10px 0;border:1px solid}
+.check>b{display:block}.check p{margin:4px 0 0;font-size:14px}
+.check.ok{background:#e7f6ef;border-color:#a6e1c5}.check.ok>b{color:var(--ok)}
+.check.fail{background:#fdf3f2;border-color:#f5c2bd}.check.fail>b{color:var(--bad)}
+.check.warn{background:#fff8e1;border-color:#ffe08a}.check.warn>b{color:#8a5a00}
+.toggle{display:flex;gap:10px;align-items:center;font-weight:600;margin-top:6px}.toggle input{width:20px;min-height:20px;height:20px;accent-color:var(--sun2)}

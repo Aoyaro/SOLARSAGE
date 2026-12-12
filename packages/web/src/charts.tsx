@@ -250,3 +250,29 @@ export function monthlyMatchOption(rows: { deficit: number; surplus: number }[],
     ]
   };
 }
+
+/** State of charge through the design day, with charging/discharging bars and the DoD floor. */
+export function socOption(steps: { charged: number; discharged: number; unmet: number; socPct: number }[], floorPct: number, startPct: number): echarts.EChartsCoreOption {
+  return {
+    animationDuration: 400, textStyle: font,
+    legend: { type: 'scroll', top: 0, left: 0, right: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 8, textStyle: { color: C.mute, ...font } },
+    grid: { left: 44, right: 48, top: 56, bottom: 28 },
+    tooltip: { ...tooltip, trigger: 'axis', formatter: (ps: any) => `<b>${HOURS[ps[0].dataIndex]}</b><br/>` + ps.map((p: any) => `${p.marker}${p.seriesName}: ${(+p.value).toFixed(p.seriesName.includes('%') ? 0 : 2)}${p.seriesName.includes('%') ? '%' : ' kWh'}`).join('<br/>') },
+    xAxis: { type: 'category', data: HOURS, ...axis, axisLabel: { ...axis.axisLabel, interval: 2 }, splitLine: { show: false } },
+    yAxis: [
+      { type: 'value', name: 'kWh', nameTextStyle: { color: C.mute, align: 'left' }, ...axis },
+      { type: 'value', name: '%', min: 0, max: 100, nameTextStyle: { color: LOAD, align: 'right' }, ...axis, axisLabel: { ...axis.axisLabel, color: LOAD }, splitLine: { show: false } }
+    ],
+    series: [
+      { name: 'Charging', type: 'bar', stack: 'b', color: GOOD, itemStyle: { color: GOOD, borderRadius: [3, 3, 0, 0] }, data: steps.map(s => +s.charged.toFixed(3)) },
+      { name: 'Discharging', type: 'bar', stack: 'b', color: C.worst, itemStyle: { color: C.worst, borderRadius: [0, 0, 3, 3] }, data: steps.map(s => +(-s.discharged).toFixed(3)) },
+      { name: 'Unmet load', type: 'bar', stack: 'b', color: '#7a271a', itemStyle: { color: '#7a271a' }, data: steps.map(s => +(-s.unmet).toFixed(3)) },
+      { name: 'State of charge %', type: 'line', yAxisIndex: 1, smooth: 0.2, symbol: 'circle', symbolSize: 5, color: LOAD, lineStyle: { color: LOAD, width: 3 },
+        areaStyle: { color: 'rgba(47,84,235,0.08)' }, data: steps.map(s => +s.socPct.toFixed(1)),
+        markLine: { symbol: 'none', silent: true, data: [
+          { yAxis: floorPct, lineStyle: { color: C.worst, type: 'dashed', width: 1.5 }, label: { formatter: `Floor ${floorPct}%`, color: C.worst, position: 'insideStartTop', fontWeight: 700 } },
+          { yAxis: startPct, lineStyle: { color: C.mute, type: 'dotted' }, label: { formatter: `Start ${startPct}%`, color: C.mute, position: 'insideEndTop' } }
+        ] } }
+    ]
+  };
+}

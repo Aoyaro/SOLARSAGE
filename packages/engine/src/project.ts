@@ -27,6 +27,8 @@ export interface Project {
   loadMode: 'hourly' | 'schedule' | 'logger'; hourlyLoad: Hourly; schedule: ScheduleLine[]; loadSource: LoadSource | null;
   batteryUnitKwh: number; batterySystemVoltage: number; batteryDodPct: number; batteryInvEffPct: number; batteryMarginPct: number;
   batteryAutonomyDays: number; batteryCRate: number; batteryStartSocPct: number; overnightCheckEnabled: boolean;
+  /** units the engineer chose to install; null = the recommended number */
+  batteryUnitsChosen?: number | null;
   inverterMarginPct: number; inverterPhase: 'single' | 'three' | string; inverterPvRatio: number; inverterSurgeKw: number | null; inverterUnitKw: number | null;
   moduleManufacturer: string; moduleWatts: number | null;
   boqInverterId: string | null; boqInverterQty: number | null; boqBatteryId: string | null; boqBatteryQty: number | null;
