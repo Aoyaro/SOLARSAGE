@@ -29,6 +29,8 @@ export interface Project {
   batteryAutonomyDays: number; batteryCRate: number; batteryStartSocPct: number; overnightCheckEnabled: boolean;
   /** units the engineer chose to install; null = the recommended number */
   batteryUnitsChosen?: number | null;
+  /** optional C-rate checks: limits charging and checks discharge against peaks (off unless switched on) */
+  batteryCRateCheck?: boolean;
   inverterMarginPct: number; inverterPhase: 'single' | 'three' | string; inverterPvRatio: number; inverterSurgeKw: number | null; inverterUnitKw: number | null;
   moduleManufacturer: string; moduleWatts: number | null;
   boqInverterId: string | null; boqInverterQty: number | null; boqBatteryId: string | null; boqBatteryQty: number | null;

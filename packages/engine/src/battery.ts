@@ -12,6 +12,8 @@ export interface BatteryInputs {
   startSocPct: number; // 80 for new projects
   /** inverter/charger charge rating, kW (set from the inverter step); charging is also capped at bank × C-rate */
   maxChargeKw?: number;
+  /** apply the C-rate limit to charging (optional feature, Amos 12 Dec 2026); default on in the engine */
+  applyCRate?: boolean;
 }
 
 export const BATTERY_DEFAULTS: BatteryInputs = {
@@ -49,7 +51,7 @@ export interface SocStep { hour: number; startKwh: number; charged: number; disc
 export function socWalk(deficit: Hourly, surplus: Hourly, bankKwh: number, b: BatteryInputs): { steps: SocStep[]; unmetKwh: number; minSocPct: number; cappedKwh: number; chargeLimitKw: number } {
   const floor = bankKwh * (1 - b.dodPct / 100), eff = b.invEffPct / 100;
   // charging is capped at bank × C-rate per hour, and at the inverter's charge rating when known (Amos, 12 Dec 2026)
-  const limit = Math.min(bankKwh * b.cRate, b.maxChargeKw ?? Infinity);
+  const limit = Math.min(b.applyCRate === false ? Infinity : bankKwh * b.cRate, b.maxChargeKw ?? Infinity);
   let e = bankKwh * (b.startSocPct / 100), unmetKwh = 0, minSoc = 100, cappedKwh = 0;
   const steps: SocStep[] = [];
   for (let h = 0; h < 24; h++) {

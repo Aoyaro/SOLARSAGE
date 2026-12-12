@@ -14,7 +14,7 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
   const ref = p.generation?.inputPeakKwp ?? p.refKwp;
   const b: BatteryInputs = {
     unitKwh: p.batteryUnitKwh, systemVoltage: p.batterySystemVoltage, dodPct: p.batteryDodPct, invEffPct: p.batteryInvEffPct,
-    marginPct: p.batteryMarginPct, autonomyDays: p.batteryAutonomyDays, cRate: p.batteryCRate, startSocPct: p.batteryStartSocPct
+    marginPct: p.batteryMarginPct, autonomyDays: p.batteryAutonomyDays, cRate: p.batteryCRate, startSocPct: p.batteryStartSocPct, applyCRate: !!p.batteryCRateCheck
   };
   const m = useMemo(() => (load && day ? hourlyMatch(load, day.kw, ref, p.trialKwp) : null), [load, day, ref, p.trialKwp]);
   if (!day) return <div className="card"><div className="empty"><p>Generation is needed first.</p><button className="pri" onClick={() => go(1)}>Go to site and generation</button></div></div>;
@@ -99,22 +99,28 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
                 Needed: <b>{fmt(night.neededKwh)} kWh</b>. Available: {isOwner() && <>({fmt(night.startKwh)} kWh in the bank at {HOURS[night.startHour]} − {fmt(bank * floorPct / 100)} kWh floor) × {b.invEffPct / 100} = </>}<b>{fmt(night.availableKwh)} kWh</b>.</p>
             </div>
           )}
+          {p.batteryCRateCheck && <>
           <div className={dis.pass ? 'check ok' : 'check fail'}>
             <b>Discharge rate {dis.pass ? 'covers' : 'is below'} the peak hourly load</b>
             <p>{isOwner() ? `${fmt(bank)} kWh × ${b.cRate} C = ` : 'Bank can supply '}<b>{fmt(dis.maxKw)} kW</b> against a peak hourly load of <b>{fmt(dis.peakKw)} kW</b>.</p>
           </div>
+          </>}
+          {p.batteryCRateCheck && <>
           {disInt && (
             <div className={disInt.pass ? 'check ok' : 'check warn'}>
               <b>Short peaks: {disInt.pass ? 'covered' : 'above the discharge rate'}</b>
               <p>The logger's highest {p.loadSource?.intervalSec ? `${Math.round(p.loadSource.intervalSec / 60)}-minute` : 'interval'} demand was <b>{fmt(disInt.peakKw)} kW</b>.{!disInt.pass && ' Check the battery datasheet for its peak (surge) discharge, or add units.'}</p>
             </div>
           )}
+          </>}
+          {p.batteryCRateCheck && <>
           <div className={walk.cappedKwh > 0.005 ? 'check warn' : 'check ok'}>
             <b>Charging limit {fmt(walk.chargeLimitKw)} kW{walk.cappedKwh > 0.005 ? ': some surplus is not stored' : ': not reached'}</b>
             <p>{walk.cappedKwh > 0.005
               ? <><b>{fmt(walk.cappedKwh)} kWh</b> of surplus arrives faster than the bank can take it and is exported or lost.</>
               : 'The bank can take all the surplus it has room for.'}{isOwner() && ` Limit = ${fmt(bank)} kWh × ${b.cRate} C; the inverter's charge rating will be added from step 6.`}</p>
           </div>
+          </>}
           {walk.unmetKwh > 0.005 && (() => {
             const hrs = walk.steps.filter(x => x.unmet > 0.0005).map(x => HOURS[x.hour]);
             return <div className="check fail"><b>The bank reaches its {floorPct}% floor</b><p><b>{fmt(walk.unmetKwh)} kWh</b> of load is not met, at {hrs.join(', ')}. This happens every day, because the bank does not recover enough charge from solar. Add units or panels, or accept it.</p></div>;
@@ -134,9 +140,10 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
             {Array.from({ length: 10 }, (_, i) => i + 1).map(v => <option key={v} value={v}>{v}%</option>)}
             {(p.batteryMarginPct > 10 || !Number.isInteger(p.batteryMarginPct)) && <option value={p.batteryMarginPct}>{p.batteryMarginPct}% (saved)</option>}
           </select></Field>
-          <Field label="C-rate (discharge)" unit="C"><input type="number" step="0.1" min="0.1" value={p.batteryCRate} onChange={num('batteryCRate', 0.1)} /></Field>
+          <Field label="C-rate" unit="C"><input type="number" step="0.1" min="0.1" value={p.batteryCRate} disabled={!p.batteryCRateCheck} onChange={num('batteryCRate', 0.1)} /></Field>
           <Field label="Units to install" unit={units === s.units ? 'auto' : 'set'}><input type="number" step="1" min="0" value={p.batteryUnitsChosen ?? ''} placeholder={String(s.units)} onChange={e => update({ batteryUnitsChosen: e.target.value === '' ? null : Math.max(0, Math.round(+e.target.value)) })} /></Field>
         </div>
+        <label className="toggle"><input type="checkbox" checked={!!p.batteryCRateCheck} onChange={e => update({ batteryCRateCheck: e.target.checked })} /> Check the C-rate (limits how fast the bank charges, and checks discharge against the peaks)</label>
         {p.batteryUnitsChosen != null && <p className="hint">You set {p.batteryUnitsChosen} units. <button className="link" onClick={() => update({ batteryUnitsChosen: null })}>Go back to the recommended {s.units}</button></p>}
       </div>
     </section>

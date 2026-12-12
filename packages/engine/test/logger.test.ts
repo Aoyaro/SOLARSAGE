@@ -162,6 +162,12 @@ describe('Charging cap', () => {
     expect(w.steps[12].charged).toBeCloseTo(5.12, 6);
     expect(w.cappedKwh).toBeCloseTo(8 - 5.12 / 0.95, 6);
   });
+  it('with the C-rate check off, only room in the bank limits charging', () => {
+    const surplus = new Array(24).fill(0); surplus[12] = 8;
+    const w = socWalk(new Array(24).fill(0), surplus, 10.24, { ...BATTERY_DEFAULTS, startSocPct: 10, applyCRate: false });
+    expect(w.steps[12].charged).toBeCloseTo(7.6, 6);
+    expect(w.cappedKwh).toBe(0);
+  });
   it('an inverter charge rating below bank × C-rate is the limit', () => {
     const surplus = new Array(24).fill(0); surplus[12] = 8;
     const w = socWalk(new Array(24).fill(0), surplus, 46.08, { ...BATTERY_DEFAULTS, startSocPct: 10, maxChargeKw: 4.8 });
