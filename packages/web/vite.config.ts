@@ -2,7 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 
-const apiFile = fileURLToPath(new URL('../../api/pvgis.ts', import.meta.url));
+const apiFile = fileURLToPath(new URL('./api/pvgis.ts', import.meta.url));
 
 /** In development, serve /api/pvgis with the same function Vercel runs in production. */
 function devApi(): Plugin {

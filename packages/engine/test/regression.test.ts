@@ -184,7 +184,7 @@ describe('PVGIS generation (Step 2)', () => {
 
 describe('Server function api/pvgis', () => {
   it('summarises PVGIS exactly like the engine', async () => {
-    const api = await import('../../../api/pvgis');
+    const api = await import('../../web/api/pvgis');
     const s = fx('pvgis-sample.json');
     const a = api.summarise(s, 0, 'x'), b = parsePvgis(s, 0, 3, 'x');
     expect(a.monthlyDays).toEqual(b.monthlyDays);
@@ -194,7 +194,7 @@ describe('Server function api/pvgis', () => {
     expect(api.aspectFromBearing(0)).toBe(bearingToAspect(0));
   });
   it('GET fetches PVGIS server-side and returns the small summary', async () => {
-    const api = await import('../../../api/pvgis');
+    const api = await import('../../web/api/pvgis');
     const orig = globalThis.fetch;
     let called = '';
     globalThis.fetch = (async (u: string) => { called = u; return new Response(JSON.stringify(fx('pvgis-sample.json'))); }) as any;

@@ -20,12 +20,12 @@ Hybrid, off-grid and commercial solar PV sizing for the Kenyan market, rebuilt a
 
 ```
 npm install
-npm run dev -w @solarsage/web     # http://localhost:5173; /api/pvgis runs locally through api/pvgis.ts
+npm run dev -w @solarsage/web     # http://localhost:5173; /api/pvgis runs locally through packages/web/api/pvgis.ts
 ```
 
 ## Deploy (Vercel Hobby, free)
 
-Import this repo in Vercel; `vercel.json` sets the build. `api/pvgis.ts` runs as a server function: it calls PVGIS
+Import this repo in Vercel with **Root Directory `packages/web`** (framework Vite). `packages/web/api/pvgis.ts` runs as a server function: it calls PVGIS
 seriescalc (v5_3, aspect = bearing − 180), averages by Nairobi hour per month and returns a small summary.
 Browsers cannot call PVGIS directly, so the app always goes through this function. To host the web app elsewhere,
 build with `VITE_API_BASE=https://<vercel-app>/api/`. `supabase/functions/pvgis` is an older passthrough, kept for reference.
