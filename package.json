@@ -2,5 +2,5 @@
   "name": "solarsage",
   "private": true,
   "workspaces": ["packages/*"],
-  "scripts": { "test": "npm test -w @solarsage/engine", "typecheck": "npm run typecheck -w @solarsage/engine" }
+  "scripts": { "test": "npm test -w @solarsage/engine", "typecheck": "npm run typecheck -w @solarsage/engine && npx -w @solarsage/web tsc --noEmit", "build": "npm run build -w @solarsage/web" }
 }

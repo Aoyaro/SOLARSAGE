@@ -22,6 +22,8 @@ export interface Generation {
   worstMonth: number; // 0-based index of the lowest monthly yield
 }
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 export function worstMonth(monthlyYield: number[]): number {
   let w = 0;
   monthlyYield.forEach((v, i) => { if (v < monthlyYield[w]) w = i; });
@@ -31,10 +33,10 @@ export function worstMonth(monthlyYield: number[]): number {
 /** Design day: chosen month if given, else worst month (default) or the annual-average day. */
 export function designDay(gen: Generation, rule: 'worst' | 'annual', month: number | null): { kw: Hourly; label: string } {
   if (!gen.monthlyDays || !gen.annualDay) throw new Error('Generation hourly data missing: re-fetch from PVGIS');
-  if (month != null) return { kw: gen.monthlyDays[month], label: `Average day of month ${month + 1}` };
+  if (month != null) return { kw: gen.monthlyDays[month], label: `Average ${MONTH_NAMES[month]} day` };
   if (rule === 'annual') return { kw: gen.annualDay, label: 'Annual-average day' };
   const w = worstMonth(gen.monthlyYield);
-  return { kw: gen.monthlyDays[w], label: `Average day of worst month (${w + 1})` };
+  return { kw: gen.monthlyDays[w], label: `Average ${MONTH_NAMES[w]} day (worst month)` };
 }
 
 export interface MatchResult {

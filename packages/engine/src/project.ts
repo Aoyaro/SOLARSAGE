@@ -46,11 +46,38 @@ export function newProject(name = 'New project'): Project {
   };
 }
 
+export const NAIROBI_OFFSET_HOURS = 3;
+
+/**
+ * Re-express logger data in Nairobi time (GMT+3, Amos 12 Dec 2026). Muse decoded the HEAD OFFICE
+ * Fluke file at UTC+1, so every hour sits 2 h early. Per-day series are shifted along the whole
+ * logged timeline (hours before logging started become 0); the average day is rotated, which is
+ * exact for an average over whole days. The original offset is kept so the change is visible.
+ */
+export function loggerToNairobi(src: LoadSource): LoadSource {
+  const from = src.utcOffsetHours;
+  if (from == null || from === NAIROBI_OFFSET_HOURS) return src;
+  const k = NAIROBI_OFFSET_HOURS - from;
+  const rot = (a: Hourly) => a.map((_, h) => a[(((h - k) % 24) + 24) % 24]);
+  const days = (src.days as LoggerDay[]).filter(d => d && Array.isArray(d.hourlyKwh));
+  const flat = days.flatMap(d => d.hourlyKwh);
+  const shifted = days.map((d, i) => {
+    const hourlyKwh = d.hourlyKwh.map((_, h) => flat[i * 24 + h - k] ?? 0);
+    return { ...d, hourlyKwh, totalKwh: hourlyKwh.reduce((a, b) => a + b, 0) };
+  });
+  const peak = shifted.reduce((b, d) => (d.totalKwh! > b.totalKwh! ? d : b), shifted[0]);
+  return {
+    ...src, utcOffsetHours: NAIROBI_OFFSET_HOURS, averageDay: rot(src.averageDay), days: shifted,
+    peakDayDate: peak?.date ?? src.peakDayDate, peakDayKwh: peak?.totalKwh ?? src.peakDayKwh,
+    ...({ originalUtcOffsetHours: from } as object)
+  };
+}
+
 /**
  * Import a Muse export. Saved values are kept exactly as saved (an old project with a 50%
  * starting charge stays at 50%); only fields missing from the file get new-project defaults.
  */
-export function importMuseExport(json: unknown): { projects: Project[]; warnings: string[] } {
+export function importMuseExport(json: unknown, opts: { toNairobiTime?: boolean } = { toNairobiTime: true }): { projects: Project[]; warnings: string[] } {
   const data = json as { projects?: unknown[] };
   if (!data || !Array.isArray(data.projects)) throw new Error('Not a project export: no "projects" list');
   const warnings: string[] = [];
@@ -59,8 +86,11 @@ export function importMuseExport(json: unknown): { projects: Project[]; warnings
     if (!p.name) throw new Error(`Project ${i + 1} has no name`);
     const out: Project = { ...newProject(p.name), ...p } as Project;
     if (out.generation && !out.generation.monthlyDays) warnings.push(`${out.name}: generation hourly data not in file, re-fetch from PVGIS (${out.generation.inputLat}, ${out.generation.inputLon})`);
-    if (out.loadMode === 'logger' && out.loadSource?.utcOffsetHours != null && out.loadSource.timezoneName === 'Africa/Nairobi' && out.loadSource.utcOffsetHours !== 3)
-      warnings.push(`${out.name}: logger says Africa/Nairobi but UTC offset ${out.loadSource.utcOffsetHours} h; check the hourly profile is not shifted`);
+    if (out.loadSource && opts.toNairobiTime !== false && out.loadSource.utcOffsetHours != null && out.loadSource.utcOffsetHours !== NAIROBI_OFFSET_HOURS) {
+      const from = out.loadSource.utcOffsetHours;
+      out.loadSource = loggerToNairobi(out.loadSource);
+      warnings.push(`${out.name}: logger data was decoded at UTC${from >= 0 ? '+' : ''}${from}; moved to Nairobi time (GMT+3), so every hour shifts ${NAIROBI_OFFSET_HOURS - from} h later`);
+    }
     return out;
   });
   return { projects, warnings };

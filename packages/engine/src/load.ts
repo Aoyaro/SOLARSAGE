@@ -17,14 +17,14 @@ export interface ScheduleLine {
 }
 
 /**
- * Hours an appliance runs in window mode. The window is start-inclusive and
- * end-exclusive and wraps past midnight: 18 -> 7 runs 18:00 to 07:00 (hours 18..23, 0..6).
- * start === end is treated as all 24 hours.
+ * Hours an appliance runs in window mode. Hours are labelled 00:00 to 23:00 (hour-beginning)
+ * and the window includes both its start and end hour, wrapping past midnight:
+ * 0 -> 23 is all 24 hours, 18 -> 7 is 18:00..07:00 (14 hours), 8 -> 8 is the 08:00 hour only.
+ * (Confirmed by Amos, 12 Dec 2026: "day window starts at 00:00 to 23:00".)
  */
 export function windowHours(start: number, end: number): boolean[] {
   const on = new Array<boolean>(24).fill(false);
-  if (start === end) return on.fill(true);
-  for (let h = start; h !== end; h = (h + 1) % 24) on[h] = true;
+  for (let h = start; ; h = (h + 1) % 24) { on[h] = true; if (h === end) break; }
   return on;
 }
 

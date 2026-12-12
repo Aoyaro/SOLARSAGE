@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  parsePvgis, bearingToAspect, pvgisQuery, designDay, loggerToNairobi,
   hourlyMatch, sensitivity, loadStats, sizeBattery, overnightCheck, sizeInverter, pvRatioCheck, moduleCount,
   scheduleToHourly, windowHours, importMuseExport, exportProjects, projectLoad, worstMonth, BATTERY_DEFAULTS, WATT_BINS, socWalk
 } from '../src';
@@ -63,7 +64,7 @@ describe('Pamela Mwango / HEAD OFFICE (Fluke 1734, 8–14 Oct 2026)', () => {
     expect(r.continuousKw).toBeCloseTo(6.9, 9);
   });
   it('logger average day totals 48.24 kWh; peak day is 12 Oct at 55.61 kWh', () => {
-    const { projects } = importMuseExport(fx('saved-projects.json'));
+    const { projects } = importMuseExport(fx('saved-projects.json'), { toNairobiTime: false });
     const p = projects.find(x => x.name === 'HEAD OFFICE')!;
     const avg = projectLoad(p, scheduleToHourly);
     expect(loadStats(avg).totalKwh).toBeCloseTo(48.24, 2);
@@ -82,12 +83,13 @@ describe('Rules', () => {
     ]);
     expect(h[12]).toBeCloseTo(0.138, 9);
     expect(h[18]).toBeCloseTo(0.138 + 0.15, 9);
-    expect(h[6]).toBeCloseTo(0.288, 9);
-    expect(h[7]).toBeCloseTo(0.138, 9);
+    expect(h[7]).toBeCloseTo(0.288, 9);
+    expect(h[8]).toBeCloseTo(0.138, 9);
   });
-  it('window wraps midnight, end hour exclusive', () => {
-    expect(windowHours(18, 7).filter(Boolean).length).toBe(13);
-    expect(windowHours(0, 23).filter(Boolean).length).toBe(23);
+  it('window includes start and end hour and wraps midnight (00:00 to 23:00 = whole day)', () => {
+    expect(windowHours(18, 7).filter(Boolean).length).toBe(14);
+    expect(windowHours(0, 23).filter(Boolean).length).toBe(24);
+    expect(windowHours(8, 8).filter(Boolean).length).toBe(1);
   });
   it('PV ratio breach is reported, not capped', () => {
     const r = pvRatioCheck(20, 12, 1.3);
@@ -115,18 +117,67 @@ describe('Rules', () => {
 describe('Project import', () => {
   it('imports all 5 saved projects and round-trips every field', () => {
     const raw = fx('saved-projects.json');
-    const { projects, warnings } = importMuseExport(raw);
+    const { projects, warnings } = importMuseExport(raw, { toNairobiTime: false });
     expect(projects.map(p => p.name).sort()).toEqual(['Dundori', 'HEAD OFFICE', 'Namibia', 'angila', 'heo']);
     for (const orig of raw.projects) {
       const got = projects.find(p => p.name === orig.name)!;
       for (const k of Object.keys(orig)) expect((got as any)[k], `${orig.name}.${k}`).toEqual(orig[k]);
     }
-    const again = importMuseExport(JSON.parse(JSON.stringify(exportProjects(projects)))).projects;
+    const again = importMuseExport(JSON.parse(JSON.stringify(exportProjects(projects))), { toNairobiTime: false }).projects;
     expect(again).toEqual(projects);
     expect(warnings.some(w => w.includes('re-fetch'))).toBe(true);
   });
   it('keeps saved starting charge (50%) instead of overwriting with the new default (80%)', () => {
     const p = importMuseExport(fx('saved-projects.json')).projects.find(x => x.name === 'HEAD OFFICE')!;
     expect(p.batteryStartSocPct).toBe(50);
+  });
+});
+
+describe('PVGIS generation (Step 2)', () => {
+  const ho = fx('head-office-pvgis.json');
+  it('HEAD OFFICE monthly average days re-fetched from PVGIS match the yields Muse stored', () => {
+    ho.monthlyDays.forEach((day: number[], m: number) => {
+      const y = day.reduce((a: number, b: number) => a + b, 0);
+      expect(Math.abs(y - ho.museMonthlyYield[m])).toBeLessThan(0.02);
+    });
+  });
+  it('end to end: May design day, 20 kWp, logger average day (as Muse decoded it) -> 26.44 kWh drawn -> 8 units', () => {
+    const p = importMuseExport(fx('saved-projects.json'), { toNairobiTime: false }).projects.find(x => x.name === 'HEAD OFFICE')!;
+    const gen = { ...p.generation!, monthlyDays: ho.monthlyDays, annualDay: ho.monthlyDays[0] };
+    const day = designDay(gen, 'worst', p.designMonth); // designMonth 4 = May
+    const m = hourlyMatch(projectLoad(p, scheduleToHourly), day.kw, p.refKwp, p.trialKwp);
+    expect(m.totals.deficit).toBeCloseTo(26.44, 2);
+    expect(sizeBattery(m.totals.deficit, BATTERY_DEFAULTS).units).toBe(8);
+  });
+  it('same project in Nairobi time (GMT+3): 28.20 kWh drawn -> 9 units', () => {
+    const p = importMuseExport(fx('saved-projects.json')).projects.find(x => x.name === 'HEAD OFFICE')!;
+    expect(p.loadSource!.utcOffsetHours).toBe(3);
+    const m = hourlyMatch(projectLoad(p, scheduleToHourly), ho.monthlyDays[4], 10, 20);
+    expect(m.totals.deficit).toBeCloseTo(28.2, 2);
+    expect(loadStats(projectLoad(p, scheduleToHourly)).totalKwh).toBeCloseTo(48.24, 2);
+    expect(sizeBattery(m.totals.deficit, BATTERY_DEFAULTS).units).toBe(9);
+  });
+  it('logger shift keeps the logged energy (no hour lost except before logging started)', () => {
+    const p = importMuseExport(fx('saved-projects.json'), { toNairobiTime: false }).projects.find(x => x.name === 'HEAD OFFICE')!;
+    const before = (p.loadSource!.days as any[]).reduce((a, d) => a + d.hourlyKwh.reduce((x: number, y: number) => x + y, 0), 0);
+    const after = (loggerToNairobi(p.loadSource!).days as any[]).reduce((a, d) => a + d.hourlyKwh.reduce((x: number, y: number) => x + y, 0), 0);
+    expect(Math.abs(before - after)).toBeLessThan(0.01);
+  });
+  it('parses a PVGIS JSON response into local-time monthly days', () => {
+    const s = fx('pvgis-sample.json');
+    const g = parsePvgis(s, 0, 3, '2026-12-12T00:00:00Z');
+    expect(g.radiationDb).toBe('PVGIS-SARAH2');
+    expect(g.years).toBe('2005-2020');
+    expect(g.elevation).toBe(1648);
+    // 05:05 UTC = 08:05 Nairobi; Jan average of the 3 sample days at 08:00 local
+    expect(g.monthlyDays![0][8]).toBeCloseTo((1382.9 + 1387.9 + 1367.4) / 3 / 1000, 6);
+    expect(g.monthlyDays![0][5]).toBe(0);
+  });
+  it('bearing 0 (north) -> PVGIS aspect 180; 180 (south) -> 0; 90 (east) -> -90', () => {
+    expect(Math.abs(bearingToAspect(0))).toBe(180);
+    expect(bearingToAspect(180)).toBe(0);
+    expect(bearingToAspect(90)).toBe(-90);
+    expect(bearingToAspect(270)).toBe(90);
+    expect(pvgisQuery({ lat: -1.3, lon: 36.8, refKwp: 10, lossPct: 14, tilt: 12, bearing: 0 })).toContain('peakpower=10');
   });
 });

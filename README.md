@@ -13,6 +13,18 @@ Hybrid, off-grid and commercial solar PV sizing for the Kenyan market, rebuilt a
   - `project.ts`: the data model, the Muse import/export, and which load the design uses.
 - `packages/engine/fixtures`: the Acme day (from Amos's workbooks) and the 5 saved Muse projects.
 
+- `packages/web`: the web app (React + Vite). Steps 1–2 so far: site and PVGIS generation.
+- `supabase/functions/pvgis`: server function that forwards PVGIS requests, because PVGIS blocks browser calls. It works on the Supabase free plan.
+
+## Run the web app
+
+```
+npm install
+npm run dev -w @solarsage/web     # http://localhost:5173, PVGIS goes through the dev proxy
+```
+
+For production, deploy `supabase/functions/pvgis` and build with `VITE_PVGIS_BASE=https://<project>.functions.supabase.co/pvgis/`.
+
 ## Tests
 
 ```
@@ -29,8 +41,12 @@ The regression tests pin Amos's worked examples:
 - Logger: 48.24 kWh average day.
 - A full round trip of all 5 saved projects.
 
+## Confirmed by Amos (12 Dec 2026)
+
+- Schedule windows include both the start and the end hour. Hours are labelled 00:00–23:00, so 0 → 23 is the whole day.
+- All times are Nairobi time (GMT+3). Logger data decoded at another offset is moved to Nairobi time on import, with a visible note.
+
 ## Assumptions to confirm with Amos
 
-- Schedule windows are start-inclusive and end-exclusive, and wrap past midnight: 18 → 7 runs 18:00–06:59.
 - In the SoC walk, surplus charges the bank 1:1 (no charge loss) and discharge is ÷ inverter efficiency.
-- The HEAD OFFICE logger data is labelled Africa/Nairobi but stores UTC offset 1 h. Its night-time peaks may be shifted by 2 h.
+
