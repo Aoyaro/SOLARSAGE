@@ -124,7 +124,7 @@ export default function App() {
         </main>
       ) : step === 2 ? (
         <main className="page">
-          <LoadStep p={p} update={update} solar={day ? day.kw.map(v => v * scale) : null} solarName={day ? `${day.label} at ${p.trialKwp} kWp` : ''} />
+          <LoadStep key={String(p.id)} p={p} update={update} solar={day ? day.kw.map(v => v * scale) : null} solarName={day ? `${day.label} at ${p.trialKwp} kWp` : ''} />
           <div className="next"><button onClick={() => go(1)}>Back to site and generation</button><button className="pri" onClick={() => go(3)}>Next: hourly match</button></div>
         </main>
       ) : (

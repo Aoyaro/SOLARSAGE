@@ -27,6 +27,7 @@ const fmt = (v: number, d = 2) => v.toLocaleString('en-KE', { minimumFractionDig
 interface CsvDraft { fileName: string; table: CsvTable; timeCol: number; valueCol: number; unit: ReadingUnit; dayFirst: boolean; instrument: string }
 
 export function LoadStep({ p, update, solar, solarName }: { p: Project; update: (x: Partial<Project>) => void; solar: number[] | null; solarName: string }) {
+  const [view, setView] = useState<Mode>(p.loadMode);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [csv, setCsv] = useState<CsvDraft | null>(null);
@@ -37,14 +38,16 @@ export function LoadStep({ p, update, solar, solarName }: { p: Project; update: 
   const fileRef = useRef<HTMLInputElement>(null);
 
   const { load, loadErr } = useMemo(() => {
-    try { return { load: projectLoad(p, scheduleToHourly), loadErr: null }; } catch (e) { return { load: new Array(24).fill(0), loadErr: (e as Error).message }; }
-  }, [p]);
+    try { return { load: projectLoad({ ...p, loadMode: view }, scheduleToHourly), loadErr: null }; } catch (e) { return { load: new Array(24).fill(0), loadErr: (e as Error).message }; }
+  }, [p, view]);
   const st = loadStats(load);
+  const inUse = p.loadMode === view;
+  const label = (m: Mode) => MODES.find(x => x[0] === m)![1].toLowerCase();
   const night = [18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5].reduce((a, h) => a + load[h], 0);
   const chart = useMemo(() => loadDayOption(load, solar, solarName, style), [load, solar, solarName, style]);
   const src = p.loadSource;
 
-  const setLines = (schedule: ScheduleLine[]) => update({ schedule });
+  const setLines = (schedule: ScheduleLine[]) => update({ schedule, loadMode: 'schedule' });
   const line = (i: number, patch: Partial<ScheduleLine>) => setLines(p.schedule.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const add = (x?: Omit<ScheduleLine, 'id' | 'hours'>) => {
     const base = x ?? { name: '', qty: 1, watts: 100, mode: 'window' as const, startHour: 8, endHour: 17, duty: 100 };
@@ -90,11 +93,15 @@ export function LoadStep({ p, update, solar, solarName }: { p: Project; update: 
 
         <div className="modes" role="tablist" aria-label="How the load is entered">
           {MODES.map(([m, t, s]) => (
-            <button key={m} role="tab" aria-selected={p.loadMode === m} onClick={() => update({ loadMode: m })}><b>{t}</b><span>{s}</span></button>
+            <button key={m} role="tab" aria-selected={view === m} onClick={() => setView(m)}><b>{t}{p.loadMode === m && <i className="inuse">In use</i>}</b><span>{s}</span></button>
           ))}
         </div>
 
-        {loadErr && (p.loadMode === 'logger' && !src ? <p className="hint">Upload a logger file below to see the load.</p> : <div className="alert">{loadErr}</div>)}
+        {!inUse && (
+          <div className="notes inline"><p>The design uses the <b>{label(p.loadMode)}</b> load. You are looking at the {label(view)} load.</p>
+            {!loadErr && st.totalKwh > 0 && <button className="pri sm" onClick={() => update({ loadMode: view })}>Use this load instead</button>}</div>
+        )}
+        {loadErr && (view === 'logger' && !src ? <p className="hint">Upload a logger file below to see the load.</p> : <div className="alert">{loadErr}</div>)}
 
         <div className="kpis">
           <Kpi accent value={fmt(st.totalKwh, 1)} unit="kWh" label="Energy per day" />
@@ -111,12 +118,12 @@ export function LoadStep({ p, update, solar, solarName }: { p: Project; update: 
           </div>
           <EChart option={chart} height={300} label="Hourly load chart" />
         </div>
-        {p.loadMode === 'logger' && src?.peakKw != null && (
+        {view === 'logger' && src?.peakKw != null && (
           <p className="hint">Highest {src.intervalSec ? `${Math.round(src.intervalSec / 60) || src.intervalSec + ' s'}-minute` : 'interval'} demand in the logged data: <b>{fmt(src.peakKw, 1)} kW</b>. Hourly values smooth out short peaks like this, which matter for the inverter surge check.</p>
         )}
       </div>
 
-      {p.loadMode === 'schedule' && (
+      {view === 'schedule' && (
         <div className="card">
           <div className="card-h"><h2>Appliance schedule</h2><span className="hint">Hourly kWh = Σ qty × watts × duty ÷ 1000, for each hour the appliance runs. Windows include both the start and end hour.</span></div>
           {p.schedule.length === 0 && <div className="empty sm"><p>No appliances yet. Add one, or start from a common item below.</p></div>}
@@ -161,33 +168,33 @@ export function LoadStep({ p, update, solar, solarName }: { p: Project; update: 
         </div>
       )}
 
-      {p.loadMode === 'hourly' && (
+      {view === 'hourly' && (
         <div className="card">
           <div className="card-h"><h2>Hourly values</h2><span className="hint">kWh used in each hour, 00:00 to 23:00. Peak is worked out from these, never typed.</span></div>
           <div className="hours">
             {p.hourlyLoad.map((v, h) => (
               <label key={h} className="field"><span>{hh(h)}</span>
-                <input type="number" min="0" step="0.01" value={v} onChange={e => { const a = p.hourlyLoad.slice(); a[h] = Math.max(0, +e.target.value || 0); update({ hourlyLoad: a }); }} /></label>
+                <input type="number" min="0" step="0.01" value={v} onChange={e => { const a = p.hourlyLoad.slice(); a[h] = Math.max(0, +e.target.value || 0); update({ hourlyLoad: a, loadMode: 'hourly' }); }} /></label>
             ))}
           </div>
           <div className="row">
             <button onClick={() => setPaste(paste == null ? '' : null)}>{paste == null ? 'Paste 24 values' : 'Close paste'}</button>
             {(p.schedule.length > 0 || src) && <button onClick={() => {
               const from = projectLoad({ ...p, loadMode: src ? 'logger' : 'schedule' }, scheduleToHourly);
-              update({ hourlyLoad: from.map(v => +v.toFixed(3)) });
+              update({ hourlyLoad: from.map(v => +v.toFixed(3)), loadMode: 'hourly' });
             }}>Copy from the {src ? 'logger' : 'appliance'} load</button>}
           </div>
           {paste != null && (
             <div className="paste">
               <textarea rows={5} value={paste} placeholder="Paste a column or row of 24 numbers from Excel" onChange={e => setPaste(e.target.value)} />
-              <button className="pri" onClick={() => { try { update({ hourlyLoad: parseHourlyPaste(paste) }); setPaste(null); setErr(null); } catch (e) { setErr((e as Error).message); } }}>Use these values</button>
+              <button className="pri" onClick={() => { try { update({ hourlyLoad: parseHourlyPaste(paste), loadMode: 'hourly' }); setPaste(null); setErr(null); } catch (e) { setErr((e as Error).message); } }}>Use these values</button>
               {err && <p className="hint warn">{err}</p>}
             </div>
           )}
         </div>
       )}
 
-      {p.loadMode === 'logger' && (
+      {view === 'logger' && (
         <div className="card">
           <div className="card-h"><h2>Logger file</h2><button className="pri" onClick={() => fileRef.current?.click()}>{src ? 'Upload another file' : 'Upload logger file'}</button></div>
           <input ref={fileRef} type="file" hidden accept=".fel,.xls,.csv,.txt,.xlsx" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) upload(f); }} />
@@ -219,7 +226,7 @@ export function LoadStep({ p, update, solar, solarName }: { p: Project; update: 
             </div>
           )}
 
-          {src && !csv && <LoggerSummary src={src} onPick={d => update({ loadSource: { ...src, selectedDay: d } })} />}
+          {src && !csv && <LoggerSummary src={src} onPick={d => update({ loadSource: { ...src, selectedDay: d }, loadMode: 'logger' })} />}
           {!src && !csv && !busy && <div className="empty sm"><p>No logger data in this project yet.</p></div>}
         </div>
       )}

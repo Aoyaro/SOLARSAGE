@@ -111,3 +111,5 @@ button.chip{min-height:34px;padding:4px 12px;border-radius:20px;font-size:13px;f
 .tbl.work td.neg{color:var(--bad)}.tbl.work td.pos{color:var(--ok)}.tbl.work tfoot td{font-weight:700;background:var(--bg)}
 .load .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:20px}
 .ch-h{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline;margin-bottom:6px}
+.inuse{font-style:normal;font-size:11px;font-weight:700;background:var(--ok);color:#fff;border-radius:20px;padding:2px 8px;margin-left:8px;vertical-align:2px}
+.notes.inline{margin:0 0 14px;align-items:center}

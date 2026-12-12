@@ -37,7 +37,7 @@ export function MatchStep({ p, update, g, day, go }: {
   const monthChart = useMemo(() => (months ? monthlyMatchOption(months, p.designMonth, wm) : null), [months, p.designMonth, wm]);
 
   if (!day || !g) return <div className="card"><div className="empty"><p>Generation is needed first.</p><button className="pri" onClick={() => go(1)}>Go to site and generation</button></div></div>;
-  if (!load || total <= 0) return <div className="card"><div className="empty"><p>{err ?? 'The load is empty.'}</p><button className="pri" onClick={() => go(2)}>Go to load</button></div></div>;
+  if (!load || total <= 0) return <div className="card"><div className="empty"><p>{err ?? `The load in use (${p.loadMode === 'schedule' ? 'appliance schedule' : p.loadMode === 'hourly' ? 'hourly values' : 'logger file'}) is empty.`}</p><button className="pri" onClick={() => go(2)}>Go to load</button></div></div>;
   const t = r!.totals;
   const slider = Math.max(maxKwp.top, p.trialKwp);
 
@@ -69,7 +69,7 @@ export function MatchStep({ p, update, g, day, go }: {
           <div className="kpi bad"><b>{fmt(t.deficit, 2)}<small> kWh</small></b><span>Deficit: from battery or grid</span></div>
           <div className="kpi good"><b>{fmt(t.surplus, 2)}<small> kWh</small></b><span>Surplus: to battery or export</span></div>
         </div>
-        {p.loadMode === 'logger' && <p className="hint">Load: logger {p.loadSource?.selectedDay === 'average' ? 'average day' : p.loadSource?.selectedDay === 'peak' ? 'peak day' : p.loadSource?.selectedDay}. Change it in step 3.</p>}
+        <p className="hint">Load in use: <b>{p.loadMode === 'schedule' ? 'appliance schedule' : p.loadMode === 'hourly' ? 'hourly values' : `logger ${p.loadSource?.selectedDay === 'average' ? 'average day' : p.loadSource?.selectedDay === 'peak' ? 'peak day' : p.loadSource?.selectedDay}`}</b>. <button className="link" onClick={() => go(2)}>Change it in step 3</button></p>
 
         <div className="chart-card">
           <div className="ch-h"><h3>Hour by hour</h3><span className="hint">Bars: solar used directly, then deficit or surplus. Black line: load.</span></div>
