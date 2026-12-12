@@ -93,7 +93,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="bar">
-        <div className="brand"><Logo /><div><b>SolarSage</b><span>Hybrid and off-grid PV sizing</span></div></div>
+        <div className="brand"><Logo /><div><b>SolarSage <em>PV Studio</em></b><span>Hybrid and off-grid PV sizing</span></div></div>
         <div className="actions">
           <select aria-label="Project" value={String(p.id)} onChange={e => setCurId(projects.find(x => String(x.id) === e.target.value)!.id!)}>
             {projects.map(x => <option key={String(x.id)} value={String(x.id)}>{x.name}</option>)}

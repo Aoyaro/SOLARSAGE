@@ -16,6 +16,7 @@ input,select{font-size:16px;background:#fff;border:1px solid var(--line);border-
 input:focus,select:focus{border-color:var(--ink);outline:none}
 .bar{background:var(--ink);color:#fff;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;padding:12px clamp(14px,3vw,28px)}
 .brand{display:flex;gap:12px;align-items:center}.brand b{display:block;font-size:20px;line-height:1.1;letter-spacing:-.01em}.brand span{font-size:13px;color:#a8adb5}
+.brand b em{font-style:normal;font-weight:500;color:var(--sun)}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
 .actions select{width:auto;max-width:230px;background:#22252b;border-color:#33373f;color:#fff}
 .actions button{background:#22252b;border-color:#33373f;color:#fff}.actions button:hover{border-color:#fff}

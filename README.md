@@ -1,4 +1,4 @@
-# SolarSage
+# SolarSage PV Studio
 
 Hybrid, off-grid and commercial solar PV sizing for the Kenyan market, rebuilt as a standalone product from the Muse prototype. The spec is in `docs/handover/HANDOVER-BRIEF.md`; every formula there is kept exactly.
 
