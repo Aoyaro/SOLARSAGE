@@ -4,7 +4,7 @@ import {
   type Project, type BatteryInputs
 } from '@solarsage/engine';
 import { EChart, socOption, HOURS } from './charts';
-import { Field, Kpi } from './ui';
+import { Field, Kpi, OwnerOnly, isOwner } from './ui';
 
 const fmt = (v: number, d = 2) => v.toLocaleString('en-KE', { minimumFractionDigits: d, maximumFractionDigits: d });
 
@@ -39,8 +39,9 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
     <section className="load">
       <div className="card">
         <div className="card-h"><h2>Battery <small>Sized from the energy drawn on the design day</small></h2><span className="tag">Step 5</span></div>
-        <p className="hint">Design day: <b>{day.label}</b> at {p.trialKwp} kWp. Energy drawn from the battery = the hourly-match deficit, <b>{fmt(m.totals.deficit)} kWh</b>. <button className="link" onClick={() => go(3)}>Change in hourly match</button></p>
+        <p className="hint">Design day: <b>{day.label}</b> at {p.trialKwp} kWp. Energy drawn from the battery: <b>{fmt(m.totals.deficit)} kWh</b>. <button className="link" onClick={() => go(3)}>Change in hourly match</button></p>
 
+        <OwnerOnly>
         <div className="chain" aria-label="Battery sizing working">
           <Link v={fmt(s.drawnKwh)} u="kWh" t="Drawn from battery" />
           <Op o={`÷ ${fmt(b.invEffPct / 100, 2)}`} t="inverter efficiency" />
@@ -52,6 +53,7 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
           <Op o={`÷ ${b.unitKwh}, round up`} t="unit size" />
           <Link accent v={String(s.units)} u="units" t={`= ${fmt(s.bankKwh)} kWh installed`} />
         </div>
+        </OwnerOnly>
 
         <div className="kpis">
           <Kpi accent value={`${units} × ${b.unitKwh}`} unit="kWh" label={`${fmt(bank)} kWh bank, ${fmt((bank * 1000) / b.systemVoltage, 0)} Ah at ${b.systemVoltage} V${units !== s.units ? ` (your choice; recommended ${s.units})` : ''}`} />
@@ -63,8 +65,9 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
 
       <div className="two">
         <div className="card">
-          <div className="ch-h"><h3>Charge through the day</h3><span className="hint">Floor = 100% − DoD = {floorPct}%</span></div>
+          <div className="ch-h"><h3>Charge through the day</h3><span className="hint">Lowest allowed charge {floorPct}%</span></div>
           <EChart option={chart} height={320} label="Battery state of charge through the day" />
+          <OwnerOnly>
           <button className="link" onClick={() => setShowWalk(x => !x)}>{showWalk ? 'Hide the hourly working' : 'Show the hourly working'}</button>
           {showWalk && (
             <div className="tbl work"><table>
@@ -75,6 +78,7 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
               ))}</tbody>
             </table><p className="hint">kWh in the bank. Drawn = deficit ÷ {b.invEffPct / 100}. The bank never goes below the {floorPct}% floor; anything more is unmet.</p></div>
           )}
+          </OwnerOnly>
         </div>
 
         <div className="card">
@@ -84,12 +88,12 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
             <div className={night.pass ? 'check ok' : 'check fail'}>
               <b>{night.pass ? 'Passes' : 'Fails'}</b>
               <p>Needed overnight: <b>{fmt(night.neededKwh)} kWh</b> (deficit 18:00–06:00).<br />
-                Available: ({fmt(at18)} kWh in the bank at 18:00 − {fmt(bank * floorPct / 100)} kWh floor) × {b.invEffPct / 100} = <b>{fmt(night.availableKwh)} kWh</b>.</p>
+                Available: {isOwner() && <>({fmt(at18)} kWh in the bank at 18:00 − {fmt(bank * floorPct / 100)} kWh floor) × {b.invEffPct / 100} = </>}<b>{fmt(night.availableKwh)} kWh</b>.</p>
             </div>
           )}
           <div className={dis.pass ? 'check ok' : 'check fail'}>
             <b>Discharge rate {dis.pass ? 'covers' : 'is below'} the peak hourly load</b>
-            <p>{fmt(bank)} kWh × {b.cRate} C = <b>{fmt(dis.maxKw)} kW</b> against a peak hourly load of <b>{fmt(dis.peakKw)} kW</b>.</p>
+            <p>{isOwner() ? `${fmt(bank)} kWh × ${b.cRate} C = ` : 'Bank can supply '}<b>{fmt(dis.maxKw)} kW</b> against a peak hourly load of <b>{fmt(dis.peakKw)} kW</b>.</p>
           </div>
           {disInt && (
             <div className={disInt.pass ? 'check ok' : 'check warn'}>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { hourlyMatch, sensitivity, projectLoad, scheduleToHourly, worstMonth, type Project, type Generation } from '@solarsage/engine';
 import { EChart, matchDayOption, sensitivityOption, monthlyMatchOption, MONTHS, HOURS } from './charts';
-import { Kpi } from './ui';
+import { Kpi, OwnerOnly } from './ui';
 
 const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const fmt = (v: number, d = 2) => v.toLocaleString('en-KE', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -59,7 +59,7 @@ export function MatchStep({ p, update, g, day, go }: {
             </select>
           </div>
         </div>
-        <p className="hint">Design day: <b>{day.label}</b>. Solar at {p.trialKwp} kWp = PVGIS output × {p.trialKwp} ÷ {ref} kWp reference. Solar energy equals the load at <b>{fmt(matchKwp, 1)} kWp</b>.</p>
+        <p className="hint">Design day: <b>{day.label}</b>. <OwnerOnly>Solar at {p.trialKwp} kWp = PVGIS output × {p.trialKwp} ÷ {ref} kWp reference. </OwnerOnly>Solar energy equals the load at <b>{fmt(matchKwp, 1)} kWp</b>.</p>
 
         <div className="kpis six">
           <Kpi value={fmt(t.load, 1)} unit="kWh" label="Load" />
@@ -75,6 +75,7 @@ export function MatchStep({ p, update, g, day, go }: {
           <div className="ch-h"><h3>Hour by hour</h3><span className="hint">Bars: solar used directly, then deficit or surplus. Black line: load.</span></div>
           <EChart option={dayChart!} height={320} label="Hourly match chart" />
         </div>
+        <OwnerOnly>
         <button className="link" onClick={() => setShowTable(x => !x)}>{showTable ? 'Hide the hourly working' : 'Show the hourly working'}</button>
         {showTable && (
           <div className="tbl work"><table>
@@ -86,6 +87,7 @@ export function MatchStep({ p, update, g, day, go }: {
             <tfoot><tr><td>Total, kWh</td><td>{fmt(t.load)}</td><td>{fmt(genDay)}</td><td>{fmt(t.solar)}</td><td>{fmt(t.direct)}</td><td>{fmt(t.deficit)}</td><td>{fmt(t.surplus)}</td></tr></tfoot>
           </table></div>
         )}
+        </OwnerOnly>
       </div>
 
       <div className="two">

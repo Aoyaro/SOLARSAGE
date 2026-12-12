@@ -4,7 +4,7 @@ import {
   type Project, type ScheduleLine, type LoggerDay, type CsvTable, type ReadingUnit, type LoadSource
 } from '@solarsage/engine';
 import { EChart, loadDayOption, dailyTotalsOption, loggedHeatmapOption, dayLabel, HOURS } from './charts';
-import { Kpi } from './ui';
+import { Kpi, OwnerOnly, isOwner } from './ui';
 
 type Mode = Project['loadMode'];
 const MODES: [Mode, string, string][] = [
@@ -125,7 +125,7 @@ export function LoadStep({ p, update, solar, solarName }: { p: Project; update: 
 
       {view === 'schedule' && (
         <div className="card">
-          <div className="card-h"><h2>Appliance schedule</h2><span className="hint">Hourly kWh = Σ qty × watts × duty ÷ 1000, for each hour the appliance runs. Windows include both the start and end hour.</span></div>
+          <div className="card-h"><h2>Appliance schedule</h2><span className="hint">Windows include both the start and end hour.<OwnerOnly> Hourly kWh = Σ qty × watts × duty ÷ 1000, for each hour the appliance runs.</OwnerOnly></span></div>
           {p.schedule.length === 0 && <div className="empty sm"><p>No appliances yet. Add one, or start from a common item below.</p></div>}
           <div className="lines">
             {p.schedule.map((l, i) => {
@@ -253,9 +253,9 @@ function LoggerSummary({ src, onPick }: { src: LoadSource; onPick: (d: string) =
     ['Logged', `${src.startIso ?? '?'} to ${src.endIso ?? '?'} (${src.timezoneName ?? 'Nairobi'})`],
     ['Days logged', `${src.daysLogged ?? days.length}${partial.length ? `, of which ${partial.length} partial` : ''}`],
     ['Interval', src.intervalSec ? `${src.intervalSec >= 60 ? `${src.intervalSec / 60} min` : `${src.intervalSec} s`}` : '–'],
-    ['Total energy', `${fmt(src.totalKwh ?? 0)} kWh`], ['Average day', `${fmt(src.avgKwhPerDay ?? 0)} kWh (total ÷ ${src.daysLogged ?? days.length} days, partial days included)`],
+    ['Total energy', `${fmt(src.totalKwh ?? 0)} kWh`], ['Average day', `${fmt(src.avgKwhPerDay ?? 0)} kWh${isOwner() ? ` (total ÷ ${src.daysLogged ?? days.length} days, partial days included)` : ''}`],
     ['Peak day', src.peakDayDate ? `${dayLabel(src.peakDayDate)}, ${fmt(src.peakDayKwh ?? 0)} kWh` : '–'],
-    ['Data used', src.sourceStream ?? '–']
+    ...(isOwner() ? [['Data used', src.sourceStream ?? '–'] as [string, string]] : [])
   ];
   return (
     <>
