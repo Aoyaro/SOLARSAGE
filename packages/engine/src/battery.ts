@@ -40,7 +40,7 @@ export function sizeBattery(drawnKwh: number, b: BatteryInputs): BatterySizing {
 export interface SocStep { hour: number; startKwh: number; charged: number; discharged: number; unmet: number; endKwh: number; socPct: number }
 
 /**
- * State-of-charge walk through the design day. Surplus charges the bank up to full,
+ * State-of-charge walk through the design day. Surplus × inverter efficiency charges the bank up to full,
  * deficit ÷ inverter efficiency is drawn down to the DoD floor (min SoC = 100% − DoD);
  * anything below the floor is unmet load.
  */
@@ -50,7 +50,8 @@ export function socWalk(deficit: Hourly, surplus: Hourly, bankKwh: number, b: Ba
   const steps: SocStep[] = [];
   for (let h = 0; h < 24; h++) {
     const start = e;
-    const charged = Math.min(surplus[h], bankKwh - e);
+    // charging also loses (Amos, 12 Dec 2026): surplus × efficiency is stored, up to full
+    const charged = Math.min(surplus[h] * eff, bankKwh - e);
     e += charged;
     const want = deficit[h] / eff;
     const avail = Math.max(0, e - floor);
@@ -82,4 +83,21 @@ export function overnightCheck(deficit: Hourly, bankKwhAt18: number, bankKwh: nu
 export function dischargeCheck(bankKwh: number, cRate: number, peakKw: number) {
   const maxKw = bankKwh * cRate;
   return { maxKw, peakKw, pass: maxKw >= peakKw };
+}
+
+/**
+ * Steady daily cycle (Amos, 12 Dec 2026: "starting charge should be carried over from the previous
+ * day"). The design day is repeated with each day starting at the charge the previous one ended
+ * with, until midnight charge stops changing. Starts from a full bank; returns that day's walk.
+ */
+export function steadyStateWalk(deficit: Hourly, surplus: Hourly, bankKwh: number, b: BatteryInputs) {
+  let start = 100, walk = socWalk(deficit, surplus, bankKwh, { ...b, startSocPct: start }), days = 1;
+  while (days < 200) {
+    const end = walk.steps[23].socPct;
+    if (Math.abs(end - start) < 1e-7) break;
+    start = end;
+    walk = socWalk(deficit, surplus, bankKwh, { ...b, startSocPct: start });
+    days++;
+  }
+  return { ...walk, startSocPct: start, daysToSettle: days };
 }

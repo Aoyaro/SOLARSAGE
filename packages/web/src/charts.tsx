@@ -271,7 +271,7 @@ export function socOption(steps: { charged: number; discharged: number; unmet: n
         areaStyle: { color: 'rgba(47,84,235,0.08)' }, data: steps.map(s => +s.socPct.toFixed(1)),
         markLine: { symbol: 'none', silent: true, data: [
           { yAxis: floorPct, lineStyle: { color: C.worst, type: 'dashed', width: 1.5 }, label: { formatter: `Floor ${floorPct}%`, color: C.worst, position: 'insideStartTop', fontWeight: 700 } },
-          { yAxis: startPct, lineStyle: { color: C.mute, type: 'dotted' }, label: { formatter: `Start ${startPct}%`, color: C.mute, position: 'insideEndTop' } }
+          { yAxis: startPct, lineStyle: { color: C.mute, type: 'dotted' }, label: { formatter: `Midnight ${startPct}%`, color: C.mute, position: 'insideEndTop' } }
         ] } }
     ]
   };

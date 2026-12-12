@@ -133,3 +133,23 @@ describe('Muse logger moved to Nairobi time', () => {
     expect(d[1].hoursCovered).toBe(24);
   });
 });
+
+import { steadyStateWalk, BATTERY_DEFAULTS, hourlyMatch, projectLoad, scheduleToHourly } from '../src';
+describe('Battery charge carried over from the previous day', () => {
+  it('midnight charge equals the end-of-day charge, and nothing is unmet for HEAD OFFICE May at 20 kWp, 9 units', () => {
+    const p = importMuseExport(saved).projects.find(x => x.name === 'HEAD OFFICE')!;
+    const pv = JSON.parse(readFileSync(new URL('../fixtures/head-office-pvgis.json', import.meta.url), 'utf8'));
+    const m = hourlyMatch(projectLoad(p, scheduleToHourly), pv.monthlyDays[4], 10, 20);
+    expect(m.totals.deficit).toBeCloseTo(28.20, 2);
+    const w = steadyStateWalk(m.deficit, m.surplus, 9 * 5.12, BATTERY_DEFAULTS);
+    expect(w.steps[0].startKwh / (9 * 5.12) * 100).toBeCloseTo(w.steps[23].socPct, 5);
+    expect(w.unmetKwh).toBe(0);
+  });
+  it('an undersized bank settles with load unmet every day instead of drifting', () => {
+    const deficit = new Array(24).fill(0).map((_, h) => (h < 6 || h > 18 ? 2 : 0));
+    const surplus = new Array(24).fill(0).map((_, h) => (h >= 10 && h <= 14 ? 1 : 0));
+    const w = steadyStateWalk(deficit, surplus, 10, BATTERY_DEFAULTS);
+    expect(w.unmetKwh).toBeGreaterThan(0);
+    expect(w.startSocPct).toBeCloseTo(w.steps[23].socPct, 5);
+  });
+});
