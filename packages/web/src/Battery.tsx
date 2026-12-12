@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  hourlyMatch, projectLoad, scheduleToHourly, sizeBattery, steadyStateWalk, overnightCheck, dischargeCheck, loadStats,
+  hourlyMatch, projectLoad, scheduleToHourly, sizeBattery, steadyStateWalk, refillCheck, minKwpForRefill, overnightCheck, dischargeCheck, loadStats,
   type Project, type BatteryInputs
 } from '@solarsage/engine';
 import { EChart, socOption, HOURS } from './charts';
@@ -24,6 +24,8 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
   const units = p.batteryUnitsChosen && p.batteryUnitsChosen > 0 ? p.batteryUnitsChosen : s.units;
   const bank = units * b.unitKwh;
   const walk = steadyStateWalk(m.deficit, m.surplus, bank, b);
+  const refill = refillCheck(m.deficit, m.surplus, b);
+  const minKwp = refill.pass ? null : minKwpForRefill(load, day.kw, ref, b);
   const at18 = walk.steps[17].endKwh; // energy in the bank when the 18:00 hour starts
   const night = overnightCheck(m.deficit, at18, bank, b);
   const peak = loadStats(load).peakKw;
@@ -83,6 +85,13 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
 
         <div className="card">
           <div className="ch-h"><h3>Checks</h3><span className="hint">Flagged for you to decide; nothing is changed automatically</span></div>
+          <div className={refill.pass ? 'check ok' : 'check fail'}>
+            <b>{refill.pass ? 'Solar can refill the battery each day' : `The array is too small to refill the battery`}</b>
+            <p>{isOwner() ? <>Stored from surplus: {fmt(m.totals.surplus)} × {b.invEffPct / 100} = <b>{fmt(refill.storableKwh)} kWh</b>; given out: {fmt(m.totals.deficit)} ÷ {b.invEffPct / 100} = <b>{fmt(refill.drawnKwh)} kWh</b>.</>
+              : <>Solar can put back <b>{fmt(refill.storableKwh)} kWh</b> a day; the battery has to give out <b>{fmt(refill.drawnKwh)} kWh</b>.</>}
+              {!refill.pass && <> A bigger bank does not fix this: it would still run down every day. {minKwp != null ? <>On this design day the array needs at least <b>{fmt(minKwp, 1)} kWp</b>, or another source (grid or generator) must cover the gap.</> : 'Another source (grid or generator) must cover the gap.'}</>}</p>
+            {!refill.pass && minKwp != null && <button className="sm" onClick={() => update({ trialKwp: minKwp })}>Set the array to {fmt(minKwp, 1)} kWp</button>}
+          </div>
           <label className="toggle"><input type="checkbox" checked={p.overnightCheckEnabled} onChange={e => update({ overnightCheckEnabled: e.target.checked })} /> Overnight stretch, 18:00 to 06:00</label>
           {p.overnightCheckEnabled && (
             <div className={night.pass ? 'check ok' : 'check fail'}>

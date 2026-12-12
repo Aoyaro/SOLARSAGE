@@ -169,3 +169,19 @@ describe('Charging cap', () => {
     expect(w.steps[12].charged).toBeCloseTo(4.8, 6);
   });
 });
+
+import { refillCheck, minKwpForRefill } from '../src';
+describe('Solar refill check', () => {
+  it('HEAD OFFICE July: 10 kWp cannot refill the bank, 20 kWp can; the minimum lies between', () => {
+    const p = importMuseExport(saved).projects.find(x => x.name === 'HEAD OFFICE')!;
+    const pv = JSON.parse(readFileSync(new URL('../fixtures/head-office-pvgis.json', import.meta.url), 'utf8'));
+    const load = projectLoad(p, scheduleToHourly);
+    const m10 = hourlyMatch(load, pv.monthlyDays[6], 10, 10), m20 = hourlyMatch(load, pv.monthlyDays[6], 10, 20);
+    expect(refillCheck(m10.deficit, m10.surplus, BATTERY_DEFAULTS).pass).toBe(false);
+    expect(refillCheck(m20.deficit, m20.surplus, BATTERY_DEFAULTS).pass).toBe(true);
+    const k = minKwpForRefill(load, pv.monthlyDays[6], 10, BATTERY_DEFAULTS)!;
+    expect(k).toBeGreaterThan(10); expect(k).toBeLessThan(20);
+    const mk = hourlyMatch(load, pv.monthlyDays[6], 10, k);
+    expect(refillCheck(mk.deficit, mk.surplus, BATTERY_DEFAULTS).pass).toBe(true);
+  });
+});

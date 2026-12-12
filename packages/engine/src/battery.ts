@@ -108,3 +108,28 @@ export function steadyStateWalk(deficit: Hourly, surplus: Hourly, bankKwh: numbe
   }
   return { ...walk, startSocPct: start, daysToSettle: days };
 }
+
+/**
+ * Can solar refill what the battery gives out? Over a repeated design day the bank must take in
+ * at least what it gives: surplus × eff (stored) ≥ deficit ÷ eff (drawn). If not, the bank runs
+ * down whatever its size, and a bigger bank does not help; the array (or another source) must grow.
+ */
+export function refillCheck(deficit: Hourly, surplus: Hourly, b: BatteryInputs) {
+  const eff = b.invEffPct / 100;
+  const storableKwh = sum(surplus) * eff, drawnKwh = sum(deficit) / eff;
+  return { storableKwh, drawnKwh, pass: storableKwh >= drawnKwh - 1e-9 };
+}
+
+/** Smallest array (kWp, 0.1 steps) whose design-day surplus can refill the battery; null if none up to maxKwp. */
+export function minKwpForRefill(load: Hourly, gen: Hourly, refKwp: number, b: BatteryInputs, maxKwp = 10000): number | null {
+  const eff = b.invEffPct / 100;
+  const ok = (k: number) => {
+    let s = 0, d = 0;
+    for (let h = 0; h < 24; h++) { const g = (gen[h] * k) / refKwp; s += Math.max(0, g - load[h]); d += Math.max(0, load[h] - g); }
+    return s * eff >= d / eff;
+  };
+  if (!ok(maxKwp)) return null;
+  let lo = 0, hi = maxKwp;
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (ok(mid)) hi = mid; else lo = mid; }
+  return Math.ceil(hi * 10) / 10;
+}
