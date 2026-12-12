@@ -185,3 +185,19 @@ describe('Solar refill check', () => {
     expect(refillCheck(mk.deficit, mk.surplus, BATTERY_DEFAULTS).pass).toBe(true);
   });
 });
+
+import { dischargeStretchCheck, sizeBattery } from '../src';
+describe('Discharge stretch check', () => {
+  it('HEAD OFFICE July 18 kWp: stretch 17:00 to 09:00, 7 units pass, 4 units fail', () => {
+    const p = importMuseExport(saved).projects.find(x => x.name === 'HEAD OFFICE')!;
+    const pv = JSON.parse(readFileSync(new URL('../fixtures/head-office-pvgis.json', import.meta.url), 'utf8'));
+    const m = hourlyMatch(projectLoad(p, scheduleToHourly), pv.monthlyDays[6], 10, 18);
+    const b = { ...BATTERY_DEFAULTS, marginPct: 0 };
+    expect(sizeBattery(m.totals.deficit, b).units).toBe(7);
+    const run = (u: number) => { const w = steadyStateWalk(m.deficit, m.surplus, u * 5.12, b); return dischargeStretchCheck(m.deficit, m.surplus, w.steps, u * 5.12, b); };
+    const c7 = run(7), c4 = run(4);
+    expect([c7.startHour, c7.endHour, c7.hours]).toEqual([17, 9, 16]);
+    expect(c7.neededKwh).toBeCloseTo(m.totals.deficit, 6);
+    expect(c7.pass).toBe(true); expect(c4.pass).toBe(false);
+  });
+});

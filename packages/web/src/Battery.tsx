@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  hourlyMatch, projectLoad, scheduleToHourly, sizeBattery, steadyStateWalk, refillCheck, minKwpForRefill, overnightCheck, dischargeCheck, loadStats,
+  hourlyMatch, projectLoad, scheduleToHourly, sizeBattery, steadyStateWalk, refillCheck, minKwpForRefill, dischargeStretchCheck, dischargeCheck, loadStats,
   type Project, type BatteryInputs
 } from '@solarsage/engine';
 import { EChart, socOption, HOURS } from './charts';
@@ -26,8 +26,7 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
   const walk = steadyStateWalk(m.deficit, m.surplus, bank, b);
   const refill = refillCheck(m.deficit, m.surplus, b);
   const minKwp = refill.pass ? null : minKwpForRefill(load, day.kw, ref, b);
-  const at18 = walk.steps[17].endKwh; // energy in the bank when the 18:00 hour starts
-  const night = overnightCheck(m.deficit, at18, bank, b);
+  const night = dischargeStretchCheck(m.deficit, m.surplus, walk.steps, bank, b);
   const peak = loadStats(load).peakKw;
   const intervalPeak = p.loadMode === 'logger' ? p.loadSource?.peakKw : undefined;
   const dis = dischargeCheck(bank, b.cRate, peak);
@@ -92,12 +91,12 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
               {!refill.pass && <> A bigger bank does not fix this: it would still run down every day. {minKwp != null ? <>On this design day the array needs at least <b>{fmt(minKwp, 1)} kWp</b>, or another source (grid or generator) must cover the gap.</> : 'Another source (grid or generator) must cover the gap.'}</>}</p>
             {!refill.pass && minKwp != null && <button className="sm" onClick={() => update({ trialKwp: minKwp })}>Set the array to {fmt(minKwp, 1)} kWp</button>}
           </div>
-          <label className="toggle"><input type="checkbox" checked={p.overnightCheckEnabled} onChange={e => update({ overnightCheckEnabled: e.target.checked })} /> Overnight stretch, 18:00 to 06:00</label>
+          <label className="toggle"><input type="checkbox" checked={p.overnightCheckEnabled} onChange={e => update({ overnightCheckEnabled: e.target.checked })} /> Discharge stretch, {HOURS[night.startHour]} to {HOURS[night.endHour]}</label>
           {p.overnightCheckEnabled && (
             <div className={night.pass ? 'check ok' : 'check fail'}>
               <b>{night.pass ? 'Passes' : 'Fails'}</b>
-              <p>Needed overnight: <b>{fmt(night.neededKwh)} kWh</b> (deficit 18:00–06:00).<br />
-                Available: {isOwner() && <>({fmt(at18)} kWh in the bank at 18:00 − {fmt(bank * floorPct / 100)} kWh floor) × {b.invEffPct / 100} = </>}<b>{fmt(night.availableKwh)} kWh</b>.</p>
+              <p>From {HOURS[night.startHour]} to {HOURS[night.endHour]} ({night.hours} h) solar does not cover the load, so the battery carries it.<br />
+                Needed: <b>{fmt(night.neededKwh)} kWh</b>. Available: {isOwner() && <>({fmt(night.startKwh)} kWh in the bank at {HOURS[night.startHour]} − {fmt(bank * floorPct / 100)} kWh floor) × {b.invEffPct / 100} = </>}<b>{fmt(night.availableKwh)} kWh</b>.</p>
             </div>
           )}
           <div className={dis.pass ? 'check ok' : 'check fail'}>

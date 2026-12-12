@@ -133,3 +133,29 @@ export function minKwpForRefill(load: Hourly, gen: Hourly, refKwp: number, b: Ba
   for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (ok(mid)) hi = mid; else lo = mid; }
   return Math.ceil(hi * 10) / 10;
 }
+
+/**
+ * Discharge-stretch check (replaces the fixed 18:00–06:00 window, Amos 12 Dec 2026). The stretch runs
+ * from the first hour after the last solar surplus to the last hour before surplus returns, wrapping past
+ * midnight: the whole time the battery carries the load without being recharged. With several such
+ * stretches the one with the largest deficit is used.
+ * Needed = deficit over the stretch. Available = (bank energy when it starts − DoD floor) × efficiency.
+ */
+export function dischargeStretchCheck(deficit: Hourly, surplus: Hourly, walkSteps: SocStep[], bankKwh: number, b: BatteryInputs) {
+  const floor = bankKwh * (1 - b.dodPct / 100), eff = b.invEffPct / 100;
+  const sunny = surplus.map(v => v > 1e-9);
+  let best = { start: 0, hours: 24, needed: deficit.reduce((a, v) => a + v, 0) };
+  if (sunny.some(Boolean)) {
+    best = { start: 0, hours: 0, needed: -1 };
+    for (let h = 0; h < 24; h++) {
+      if (!(sunny[(h + 23) % 24] && !sunny[h])) continue; // a stretch starts right after a surplus hour
+      let n = 0, need = 0;
+      while (n < 24 && !sunny[(h + n) % 24]) { need += deficit[(h + n) % 24]; n++; }
+      if (need > best.needed) best = { start: h, hours: n, needed: need };
+    }
+  }
+  const startKwh = walkSteps[best.start].startKwh;
+  const availableKwh = Math.max(0, startKwh - floor) * eff;
+  const endHour = (best.start + best.hours) % 24; // first hour after the stretch
+  return { startHour: best.start, endHour, hours: best.hours, neededKwh: best.needed, startKwh, availableKwh, pass: availableKwh >= best.needed - 1e-9 };
+}
