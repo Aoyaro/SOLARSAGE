@@ -1,0 +1,6 @@
+{
+  "name": "solarsage",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "scripts": { "test": "npm test -w @solarsage/engine", "typecheck": "npm run typecheck -w @solarsage/engine" }
+}
