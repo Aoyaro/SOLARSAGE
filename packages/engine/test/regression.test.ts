@@ -43,7 +43,7 @@ describe('Acme typical day (M2L2 load, M5L6 day-1 generation, 84 kWp reference)'
 
 describe('Pamela Mwango / HEAD OFFICE (Fluke 1734, 8–14 Oct 2026)', () => {
   it('battery chain 26.44 → 27.83 → 34.79 → 38.65 kWh → 8 × 5.12 = 40.96 kWh', () => {
-    const r = sizeBattery(26.44, BATTERY_DEFAULTS);
+    const r = sizeBattery(26.44, { ...BATTERY_DEFAULTS, marginPct: 25 });
     expect(r.neededKwh).toBeCloseTo(27.83, 2);
     expect(r.usableKwh).toBeCloseTo(34.79, 2);
     expect(r.installedKwh).toBeCloseTo(38.65, 2);
@@ -147,7 +147,7 @@ describe('PVGIS generation (Step 2)', () => {
     const day = designDay(gen, 'worst', p.designMonth); // designMonth 4 = May
     const m = hourlyMatch(projectLoad(p, scheduleToHourly), day.kw, p.refKwp, p.trialKwp);
     expect(m.totals.deficit).toBeCloseTo(26.44, 2);
-    expect(sizeBattery(m.totals.deficit, BATTERY_DEFAULTS).units).toBe(8);
+    expect(sizeBattery(m.totals.deficit, { ...BATTERY_DEFAULTS, marginPct: 25 }).units).toBe(8);
   });
   it('same project in Nairobi time (GMT+3): 28.20 kWh drawn -> 9 units', () => {
     const p = importMuseExport(fx('saved-projects.json')).projects.find(x => x.name === 'HEAD OFFICE')!;
@@ -155,7 +155,7 @@ describe('PVGIS generation (Step 2)', () => {
     const m = hourlyMatch(projectLoad(p, scheduleToHourly), ho.monthlyDays[4], 10, 20);
     expect(m.totals.deficit).toBeCloseTo(28.2, 2);
     expect(loadStats(projectLoad(p, scheduleToHourly)).totalKwh).toBeCloseTo(48.24, 2);
-    expect(sizeBattery(m.totals.deficit, BATTERY_DEFAULTS).units).toBe(9);
+    expect(sizeBattery(m.totals.deficit, { ...BATTERY_DEFAULTS, marginPct: 25 }).units).toBe(9);
   });
   it('logger shift keeps the logged energy (no hour lost except before logging started)', () => {
     const p = importMuseExport(fx('saved-projects.json'), { toNairobiTime: false }).projects.find(x => x.name === 'HEAD OFFICE')!;

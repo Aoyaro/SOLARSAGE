@@ -45,7 +45,7 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
           <Link v={fmt(s.drawnKwh)} u="kWh" t="Drawn from battery" />
           <Op o={`÷ ${fmt(b.invEffPct / 100, 2)}`} t="inverter efficiency" />
           <Link v={fmt(s.neededKwh)} u="kWh" t="Energy needed" />
-          <Op o={`× ${fmt(1 + b.marginPct / 100, 2)}`} t={`${b.marginPct}% margin`} />
+          <Op o={`× ${fmt(1 + b.marginPct / 100, 2)}`} t={b.marginPct ? `${b.marginPct}% margin` : 'no margin'} />
           <Link v={fmt(s.usableKwh)} u="kWh" t="Usable bank" />
           <Op o={`÷ ${fmt(b.dodPct / 100, 2)}`} t="depth of discharge" />
           <Link v={fmt(s.installedKwh)} u="kWh" t="Installed bank" />
@@ -112,7 +112,11 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
           <Field label="System voltage" unit="V"><input type="number" step="1" min="12" value={p.batterySystemVoltage} onChange={num('batterySystemVoltage', 12)} /></Field>
           <Field label="Depth of discharge" unit="%"><input type="number" step="1" min="10" max="100" value={p.batteryDodPct} onChange={num('batteryDodPct', 10)} /></Field>
           <Field label="Inverter efficiency" unit="%"><input type="number" step="0.5" min="50" max="100" value={p.batteryInvEffPct} onChange={num('batteryInvEffPct', 50)} /></Field>
-          <Field label="Margin" unit="%"><input type="number" step="1" min="0" value={p.batteryMarginPct} onChange={num('batteryMarginPct')} /></Field>
+          <Field label="Margin (optional)"><select value={p.batteryMarginPct} onChange={e => update({ batteryMarginPct: +e.target.value })}>
+            <option value={0}>No margin</option>
+            {Array.from({ length: 10 }, (_, i) => i + 1).map(v => <option key={v} value={v}>{v}%</option>)}
+            {(p.batteryMarginPct > 10 || !Number.isInteger(p.batteryMarginPct)) && <option value={p.batteryMarginPct}>{p.batteryMarginPct}% (saved)</option>}
+          </select></Field>
           <Field label="C-rate (discharge)" unit="C"><input type="number" step="0.1" min="0.1" value={p.batteryCRate} onChange={num('batteryCRate', 0.1)} /></Field>
           <Field label="Units to install" unit={units === s.units ? 'auto' : 'set'}><input type="number" step="1" min="0" value={p.batteryUnitsChosen ?? ''} placeholder={String(s.units)} onChange={e => update({ batteryUnitsChosen: e.target.value === '' ? null : Math.max(0, Math.round(+e.target.value)) })} /></Field>
         </div>

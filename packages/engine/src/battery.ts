@@ -6,14 +6,14 @@ export interface BatteryInputs {
   systemVoltage: number; // 48
   dodPct: number; // 90
   invEffPct: number; // 95
-  marginPct: number; // 25
+  marginPct: number; // optional, 0-10% (Amos 12 Dec 2026; Muse used 25%)
   autonomyDays: number; // 1
   cRate: number; // 0.5
   startSocPct: number; // 80 for new projects
 }
 
 export const BATTERY_DEFAULTS: BatteryInputs = {
-  unitKwh: 5.12, systemVoltage: 48, dodPct: 90, invEffPct: 95, marginPct: 25, autonomyDays: 1, cRate: 0.5, startSocPct: 80
+  unitKwh: 5.12, systemVoltage: 48, dodPct: 90, invEffPct: 95, marginPct: 0, autonomyDays: 1, cRate: 0.5, startSocPct: 80
 };
 
 export interface BatterySizing {
