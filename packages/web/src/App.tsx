@@ -21,9 +21,12 @@ function loadStore(): Project[] {
   return [{ ...newProject('My first project'), id: crypto.randomUUID() }];
 }
 
+/** PVGIS is always run at the design array size, so solar is exact, not scaled. */
+const pvgisKwp = (p: Project) => (p.trialKwp > 0 ? p.trialKwp : p.refKwp);
+
 function genMatches(p: Project, g: Generation | null) {
   if (!g?.monthlyDays) return false;
-  return Math.abs(g.inputLat - p.lat) < 1e-6 && Math.abs(g.inputLon - p.lon) < 1e-6 && g.inputTilt === p.tilt && g.inputLossPct === p.lossPct && g.inputPeakKwp === p.refKwp && g.inputBearing === p.bearing;
+  return Math.abs(g.inputLat - p.lat) < 1e-6 && Math.abs(g.inputLon - p.lon) < 1e-6 && g.inputTilt === p.tilt && g.inputLossPct === p.lossPct && Math.abs(g.inputPeakKwp - pvgisKwp(p)) < 1e-3 && g.inputBearing === p.bearing;
 }
 
 export default function App() {
@@ -43,19 +46,21 @@ export default function App() {
 
   const update = useCallback((patch: Partial<Project>) => setProjects(ps => ps.map(x => (x.id === curId ? { ...x, ...patch, updatedAt: new Date().toISOString() } : x))), [curId]);
 
-  const req = { lat: p.lat, lon: p.lon, refKwp: p.refKwp, lossPct: p.lossPct, tilt: p.tilt, bearing: p.bearing };
-  const needFetch = validCoords(p.lat, p.lon) && p.generation?.source !== 'test-data' && !genMatches(p, p.generation);
+  const req = { lat: p.lat, lon: p.lon, refKwp: pvgisKwp(p), lossPct: p.lossPct, tilt: p.tilt, bearing: p.bearing };
+  const reqKey = JSON.stringify([p.id, req]);
+  const lastDone = useRef('');
+  const needFetch = validCoords(p.lat, p.lon) && p.generation?.source !== 'test-data' && !genMatches(p, p.generation) && lastDone.current !== reqKey;
   useEffect(() => {
     if (!needFetch) return;
     const ac = new AbortController();
     const t = setTimeout(async () => {
       setStatus({ kind: 'loading', since: Date.now() });
-      try { update({ generation: await fetchGeneration(req, ac.signal) }); setStatus({ kind: 'ok' }); }
+      try { const gen = await fetchGeneration(req, ac.signal); lastDone.current = reqKey; update({ generation: gen }); setStatus({ kind: 'ok' }); }
       catch (e) { if ((e as Error).name !== 'AbortError') setStatus({ kind: 'error', msg: (e as Error).message }); }
-    }, 900);
+    }, 1500);
     return () => { clearTimeout(t); ac.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needFetch, p.id, p.lat, p.lon, p.tilt, p.bearing, p.lossPct, p.refKwp, nonce]);
+  }, [needFetch, p.id, p.lat, p.lon, p.tilt, p.bearing, p.lossPct, p.refKwp, p.trialKwp, nonce]);
 
   const g = p.generation;
   const day = useMemo(() => { try { return g?.monthlyDays ? designDay(g, p.designDay, p.designMonth) : null; } catch { return null; } }, [g, p.designDay, p.designMonth]);
@@ -116,6 +121,7 @@ export default function App() {
           : <div key={s} className="step" title="Coming in a later step"><i>{i + 1}</i><span>{s}</span></div>)}
       </nav>
 
+      {status.kind === 'loading' && g?.monthlyDays && <div className="notes" role="status"><p>Fetching exact PVGIS output for {pvgisKwp(p)} kWp ({Math.round((Date.now() - status.since) / 1000)} s). Until it arrives, figures are scaled from the {g.inputPeakKwp} kWp run.</p></div>}
       {notes.length > 0 && <div className="notes" role="status"><div>{notes.map((n, i) => <p key={i}>{n}</p>)}</div><button className="link" onClick={() => setNotes([])}>Dismiss</button></div>}
 
       {step === 4 ? (
@@ -151,8 +157,7 @@ export default function App() {
             <Field label="Tilt" unit="°"><input type="number" step="1" min="0" max="90" value={p.tilt} onChange={num('tilt')} /></Field>
             <Field label="Bearing, 0 = north" unit="°"><input type="number" step="1" min="0" max="359" value={p.bearing} onChange={num('bearing')} /></Field>
             <Field label="System loss" unit="%"><input type="number" step="0.5" value={p.lossPct} onChange={num('lossPct')} /></Field>
-            <Field label="Trial array size" unit="kWp"><input type="number" step="0.5" min="0" value={p.trialKwp} onChange={num('trialKwp')} /></Field>
-            <Field label="PVGIS reference" unit="kWp"><input type="number" step="1" min="1" value={p.refKwp} onChange={num('refKwp')} /></Field>
+            <Field label="Array size" unit="kWp"><input type="number" step="0.5" min="0" value={p.trialKwp} onChange={num('trialKwp')} /></Field>
           </div>
           <Compass bearing={p.bearing} tilt={p.tilt} />
           {(p.tilt < 10 || p.tilt > 15) && <p className="hint warn">Kenya practice is 10–15°. Below 10° panels self-clean poorly.</p>}
@@ -185,13 +190,13 @@ export default function App() {
               try { update({ generation: await generationFromFile(f, p.bearing) }); setStatus({ kind: 'ok' }); } catch (err) { setStatus({ kind: 'error', msg: (err as Error).message }); }
             }} />
 
-            {status.kind === 'loading' && (
+            {status.kind === 'loading' && !g?.monthlyDays && (
               <div className="loading"><div className="sun" aria-hidden="true" />
-                <p><b>Fetching {p.trialKwp ? '' : ''}PVGIS data for {p.lat.toFixed(4)}, {p.lon.toFixed(4)}</b><br />About 16 years of hourly satellite data, summarised on the server. Usually 10 to 40 seconds ({Math.round((Date.now() - status.since) / 1000)} s).</p>
+                <p><b>Fetching PVGIS data at {pvgisKwp(p)} kWp for {p.lat.toFixed(4)}, {p.lon.toFixed(4)}</b><br />About 16 years of hourly satellite data, summarised on the server. Usually 10 to 40 seconds ({Math.round((Date.now() - status.since) / 1000)} s).</p>
               </div>
             )}
 
-            {g?.monthlyDays && day && monthly && heat && dayChart && status.kind !== 'loading' ? (
+            {g?.monthlyDays && day && monthly && heat && dayChart ? (
               <>
                 {g.source === 'test-data' && <div className="alert test">Showing TEST DATA (Acme workbook, day 1, 84 kWp) for every month. It is not this site. <button className="link" onClick={() => { update({ generation: null }); setStatus({ kind: 'idle' }); }}>Remove and fetch PVGIS</button></div>}
                 <div className="kpis">
