@@ -96,6 +96,8 @@ describe('Typed and CSV load', () => {
     expect(s.days.length).toBe(1);
     expect((s.days[0] as LoggerDay).hourlyKwh[13]).toBeCloseTo(6, 6);
     expect(s.peakKw!).toBeCloseTo(6, 6);
+    expect((s.days[0] as LoggerDay).peakKw!).toBeCloseTo(6, 6);
+    expect((s.days[0] as LoggerDay).peakAt).toBe('13:00');
   });
 
   it('CSV with date and time in separate columns (PEL style)', () => {

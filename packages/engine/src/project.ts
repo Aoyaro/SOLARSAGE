@@ -3,7 +3,11 @@ import { ScheduleLine, Hourly } from './load';
 import { Generation } from './match';
 import { BATTERY_DEFAULTS } from './battery';
 
-export interface LoggerDay { date: string; hourlyKwh: Hourly; hoursCovered?: number; totalKwh?: number }
+export interface LoggerDay {
+  date: string; hourlyKwh: Hourly; hoursCovered?: number; totalKwh?: number;
+  /** highest interval demand that day, kW (average over one logger interval) and its start time HH:MM */
+  peakKw?: number; peakAt?: string;
+}
 export interface LoadSource {
   kind: string; // 'fluke-fel' | future: 'pel' | 'megger' | 'hit'
   fileName?: string; projectFileName?: string; instrument?: string; description?: string;

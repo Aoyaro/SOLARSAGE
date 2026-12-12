@@ -32,6 +32,8 @@ export function LoadStep({ p, update, solar, solarName }: { p: Project; update: 
   const [csv, setCsv] = useState<CsvDraft | null>(null);
   const [paste, setPaste] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
+  const [style, setStyle] = useState<'bars' | 'curve'>(() => (localStorage.getItem('solarsage.loadStyle') === 'curve' ? 'curve' : 'bars'));
+  const pickStyle = (x: 'bars' | 'curve') => { setStyle(x); try { localStorage.setItem('solarsage.loadStyle', x); } catch { /* blocked */ } };
   const fileRef = useRef<HTMLInputElement>(null);
 
   const { load, loadErr } = useMemo(() => {
@@ -39,7 +41,7 @@ export function LoadStep({ p, update, solar, solarName }: { p: Project; update: 
   }, [p]);
   const st = loadStats(load);
   const night = [18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5].reduce((a, h) => a + load[h], 0);
-  const chart = useMemo(() => loadDayOption(load, solar, solarName), [load, solar, solarName]);
+  const chart = useMemo(() => loadDayOption(load, solar, solarName, style), [load, solar, solarName, style]);
   const src = p.loadSource;
 
   const setLines = (schedule: ScheduleLine[]) => update({ schedule });
@@ -103,6 +105,10 @@ export function LoadStep({ p, update, solar, solarName }: { p: Project; update: 
 
         <div className="chart-card">
           <div className="ch-h"><h3>24-hour load{solar ? ' against solar' : ''}</h3><span className="hint">{solar ? `Solar: ${solarName}. Shaded hours are night (18:00–06:00).` : 'Load generation in step 2 to compare it with solar.'}</span></div>
+          <div className="seg" role="group" aria-label="Chart style">
+            <button aria-pressed={style === 'bars'} onClick={() => pickStyle('bars')}>Bars</button>
+            <button aria-pressed={style === 'curve'} onClick={() => pickStyle('curve')}>Curve</button>
+          </div>
           <EChart option={chart} height={300} label="Hourly load chart" />
         </div>
         {p.loadMode === 'logger' && src?.peakKw != null && (
@@ -224,7 +230,14 @@ export function LoadStep({ p, update, solar, solarName }: { p: Project; update: 
 function LoggerSummary({ src, onPick }: { src: LoadSource; onPick: (d: string) => void }) {
   const days = (src.days as LoggerDay[]).filter(d => d && Array.isArray(d.hourlyKwh));
   const sel = src.selectedDay === 'peak' ? src.peakDayDate ?? null : src.selectedDay === 'average' ? null : src.selectedDay;
-  const totals = useMemo(() => dailyTotalsOption(days.map(d => ({ date: d.date, total: d.totalKwh ?? d.hourlyKwh.reduce((a, b) => a + b, 0), hours: d.hoursCovered ?? 24 })), sel, src.avgKwhPerDay ?? 0), [src]);
+  const hasInterval = days.some(d => d.peakKw != null);
+  const iv = src.intervalSec ? (src.intervalSec >= 60 ? `${Math.round(src.intervalSec / 60)}-min` : `${src.intervalSec}-s`) : 'interval';
+  const peaks = days.map(d => {
+    const hp = Math.max(...d.hourlyKwh), hAt = `${String(d.hourlyKwh.indexOf(hp)).padStart(2, '0')}:00`;
+    return { date: d.date, total: d.totalKwh ?? d.hourlyKwh.reduce((a, b) => a + b, 0), hours: d.hoursCovered ?? 24, hourly: hp, hourlyAt: hAt, interval: d.peakKw, intervalAt: d.peakAt };
+  });
+  const totals = useMemo(() => dailyTotalsOption(peaks.map(x => ({ ...x, peak: hasInterval ? x.interval ?? 0 : x.hourly, peakAt: hasInterval ? x.intervalAt ?? '' : x.hourlyAt })), sel, src.avgKwhPerDay ?? 0,
+    hasInterval ? `Peak ${iv} demand` : 'Peak hourly demand'), [src]);
   const heat = useMemo(() => loggedHeatmapOption(days.map(d => ({ date: d.date, kwh: d.hourlyKwh }))), [src]);
   const partial = days.filter(d => (d.hoursCovered ?? 24) < 24);
   const orig = (src as { originalUtcOffsetHours?: number }).originalUtcOffsetHours;
@@ -250,14 +263,29 @@ function LoggerSummary({ src, onPick }: { src: LoadSource; onPick: (d: string) =
       {orig != null && <p className="hint warn">This recording was decoded at UTC{orig >= 0 ? '+' : ''}{orig} in the Muse app. It has been moved to Nairobi time, so each hour sits {3 - orig} h later than Muse showed.</p>}
       <div className="two">
         <div className="chart-card">
-          <div className="ch-h"><h3>Energy per logged day</h3><span className="hint">Tap a day to design on it. Pale bars are partial days.</span></div>
-          <EChart option={totals} height={260} onClick={(e: any) => onPick(days[e.dataIndex].date)} label="Energy per logged day" />
+          <div className="ch-h"><h3>Energy and peak demand per day</h3><span className="hint">Tap a day to design on it. Pale bars are partial days.</span></div>
+          <EChart option={totals} height={300} onClick={(e: any) => onPick(days[e.dataIndex].date)} label="Energy per logged day" />
         </div>
         <div className="chart-card">
           <div className="ch-h"><h3>Every logged hour</h3><span className="hint">kWh in each hour</span></div>
           <EChart option={heat} height={Math.max(220, 70 + days.length * 26)} label="Heatmap of logged hours" />
         </div>
       </div>
+      <div className="tbl peaks"><table>
+        <thead><tr><th>Day</th><th>Energy</th><th>Peak hourly demand</th>{hasInterval && <th>Peak {iv} demand</th>}<th>Hours logged</th></tr></thead>
+        <tbody>{peaks.map(x => {
+          const top = hasInterval ? x.interval === Math.max(...peaks.map(y => y.interval ?? 0)) : x.hourly === Math.max(...peaks.map(y => y.hourly));
+          return (
+            <tr key={x.date} className={sel === x.date ? 'sel' : ''} onClick={() => onPick(x.date)}>
+              <td>{dayLabel(x.date)}</td><td>{fmt(x.total)} kWh</td>
+              <td>{fmt(x.hourly)} kW at {x.hourlyAt}</td>
+              {hasInterval && <td className={top ? 'top' : ''}>{x.interval != null ? `${fmt(x.interval)} kW at ${x.intervalAt}` : '–'}</td>}
+              <td>{x.hours < 24 ? `${x.hours} h (partial)` : '24 h'}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table></div>
+      {!hasInterval && <p className="hint">This project only kept hourly values, so the peaks above are hourly averages. Upload the logger file again to see the {iv} peak for each day.</p>}
       <details className="src" open>
         <summary>Recording details</summary>
         <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>

@@ -105,10 +105,13 @@ export function dayOption(series: { name: string; kw: number[]; kind: 'area' | '
 const LOAD = '#2f54eb';
 
 /** The 24-hour load as bars (kWh in each hour = average kW), with the solar design day as an area and night shaded. */
-export function loadDayOption(load: number[], solar: number[] | null, solarName: string): echarts.EChartsCoreOption {
+export function loadDayOption(load: number[], solar: number[] | null, solarName: string, style: 'bars' | 'curve' = 'bars'): echarts.EChartsCoreOption {
+  const shape = style === 'bars'
+    ? { type: 'bar', barWidth: '62%', itemStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: LOAD }, { offset: 1, color: '#85a5ff' }]), borderRadius: [4, 4, 0, 0] } }
+    : { type: 'line', smooth: 0.3, symbol: 'circle', symbolSize: 6, itemStyle: { color: LOAD }, lineStyle: { color: LOAD, width: 3 },
+        areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(47,84,235,0.28)' }, { offset: 1, color: 'rgba(47,84,235,0.02)' }]) } };
   const series: any[] = [{
-    name: 'Load', type: 'bar', barWidth: '62%', color: LOAD, data: load.map(v => +v.toFixed(3)), z: 2,
-    itemStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: LOAD }, { offset: 1, color: '#85a5ff' }]), borderRadius: [4, 4, 0, 0] },
+    name: 'Load', color: LOAD, data: load.map(v => +v.toFixed(3)), z: 4, ...shape,
     markArea: { silent: true, itemStyle: { color: 'rgba(20,22,26,0.045)' }, label: { color: C.mute, fontSize: 11, position: 'insideTop', ...font },
       data: [[{ name: 'Night', xAxis: '18:00' }, { xAxis: '23:00' }], [{ name: 'Night', xAxis: '00:00' }, { xAxis: '05:00' }]] }
   }];
@@ -128,24 +131,31 @@ export function loadDayOption(load: number[], solar: number[] | null, solarName:
   };
 }
 
-/** Energy per logged day; partial days are paler; the chosen day is outlined. */
-export function dailyTotalsOption(days: { date: string; total: number; hours: number }[], selected: string | null, avg: number): echarts.EChartsCoreOption {
-  const max = Math.max(...days.map(d => d.total));
+/** Energy per logged day as bars, each day's peak demand as a line on a kW axis. */
+export function dailyTotalsOption(days: { date: string; total: number; hours: number; peak: number; peakAt: string }[], selected: string | null, avg: number, peakName: string): echarts.EChartsCoreOption {
+  const max = Math.max(...days.map(d => d.total)), pmax = Math.max(...days.map(d => d.peak));
   return {
     animationDuration: 500, textStyle: font,
-    grid: { left: 44, right: 16, top: 30, bottom: 28 },
-    tooltip: { ...tooltip, trigger: 'item', formatter: (p: any) => { const d = days[p.dataIndex]; return `<b>${dayLabel(d.date)}</b><br/>${d.total.toFixed(2)} kWh${d.hours < 24 ? `<br/>Partial day: ${d.hours} h logged` : ''}`; } },
+    legend: { top: 0, left: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 8, textStyle: { color: C.mute, ...font } },
+    grid: { left: 44, right: 44, top: 56, bottom: 28 },
+    tooltip: { ...tooltip, trigger: 'axis', formatter: (ps: any) => { const d = days[ps[0].dataIndex]; return `<b>${dayLabel(d.date)}</b><br/>${d.total.toFixed(2)} kWh<br/>${peakName}: ${d.peak.toFixed(2)} kW at ${d.peakAt}${d.hours < 24 ? `<br/>Partial day: ${d.hours} h logged` : ''}`; } },
     xAxis: { type: 'category', data: days.map(d => dayLabel(d.date, true)), ...axis, splitLine: { show: false } },
-    yAxis: { type: 'value', name: 'kWh/day', nameTextStyle: { color: C.mute, align: 'left' }, ...axis },
+    yAxis: [
+      { type: 'value', name: 'kWh/day', nameTextStyle: { color: C.mute, align: 'left' }, ...axis, max: Math.ceil((max * 1.8) / 10) * 10 },
+      { type: 'value', name: 'kW', nameTextStyle: { color: C.worst, align: 'right' }, ...axis, min: 0, max: Math.ceil((pmax * 1.15) / 2) * 2, axisLabel: { ...axis.axisLabel, color: C.worst }, splitLine: { show: false } }
+    ],
     series: [{
-      type: 'bar', barWidth: '56%',
+      name: 'Energy per day', type: 'bar', barWidth: '56%', color: LOAD,
       data: days.map(d => ({
         value: +d.total.toFixed(2),
         itemStyle: { borderRadius: [6, 6, 0, 0], color: d.total === max ? C.ink : LOAD, opacity: d.hours < 24 ? 0.4 : selected && selected !== d.date ? 0.65 : 1,
-          borderColor: selected === d.date ? C.sun2 : 'transparent', borderWidth: selected === d.date ? 3 : 0 },
-        label: { show: d.total === max || selected === d.date, position: 'top', fontWeight: 700, color: C.ink, formatter: (x: any) => x.value.toFixed(1) }
+          borderColor: selected === d.date ? C.sun2 : 'transparent', borderWidth: selected === d.date ? 3 : 0 }
       })),
-      markLine: { symbol: 'none', silent: true, lineStyle: { color: C.sun2, type: 'dashed', width: 1.5 }, label: { formatter: `Average ${avg.toFixed(2)}`, color: C.sun2, position: 'insideEndTop', fontWeight: 700 }, data: [{ yAxis: avg }] }
+      markLine: { symbol: 'none', silent: true, lineStyle: { color: C.sun2, type: 'dashed', width: 1.5 }, label: { formatter: `Average ${avg.toFixed(2)} kWh`, color: C.sun2, position: 'insideEndTop', fontWeight: 700 }, data: [{ yAxis: avg }] }
+    }, {
+      name: peakName, type: 'line', yAxisIndex: 1, color: C.worst, symbol: 'circle', symbolSize: 8, lineStyle: { color: C.worst, width: 2 },
+      data: days.map(d => ({ value: +d.peak.toFixed(2), itemStyle: { color: d.peak === pmax ? C.worst : '#fff', borderColor: C.worst, borderWidth: 2 } })),
+      label: { show: true, position: 'top', color: C.worst, fontWeight: 700, fontSize: 11, formatter: (x: any) => x.value.toFixed(1) }
     }]
   };
 }

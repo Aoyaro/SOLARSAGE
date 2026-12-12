@@ -36,18 +36,20 @@ export function loggerFromIntervals(input: IntervalRow[], meta: LoggerMeta, utcO
   const rows = input.filter(r => Number.isFinite(r.tMs) && Number.isFinite(r.wh)).sort((a, b) => a.tMs - b.tMs);
   if (!rows.length) throw new Error('No readings found in the file');
   const intervalSec = meta.intervalSec ?? medianIntervalSec(rows);
-  const map = new Map<string, { kwh: number[]; seen: boolean[] }>();
+  const map = new Map<string, { kwh: number[]; seen: boolean[]; maxWh: number; maxAt: string }>();
   let peakWh = 0;
   for (const r of rows) {
-    const { date, hour } = localParts(r.tMs, utcOffset);
+    const { date, hour, minute } = localParts(r.tMs, utcOffset);
     let d = map.get(date);
-    if (!d) map.set(date, (d = { kwh: new Array(24).fill(0), seen: new Array(24).fill(false) }));
+    if (!d) map.set(date, (d = { kwh: new Array(24).fill(0), seen: new Array(24).fill(false), maxWh: -1, maxAt: '' }));
+    if (r.wh > d.maxWh) { d.maxWh = r.wh; d.maxAt = `${pad(hour)}:${pad(minute)}`; }
     d.kwh[hour] += r.wh / 1000;
     d.seen[hour] = true;
     if (r.wh > peakWh) peakWh = r.wh;
   }
   const days: LoggerDay[] = [...map.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, d]) => ({
-    date, hourlyKwh: d.kwh, hoursCovered: d.seen.filter(Boolean).length, totalKwh: d.kwh.reduce((a, b) => a + b, 0)
+    date, hourlyKwh: d.kwh, hoursCovered: d.seen.filter(Boolean).length, totalKwh: d.kwh.reduce((a, b) => a + b, 0),
+    ...(intervalSec > 0 ? { peakKw: (d.maxWh / 1000) * (3600 / intervalSec), peakAt: d.maxAt } : {})
   }));
   const n = days.length;
   const averageDay: Hourly = Array.from({ length: 24 }, (_, h) => days.reduce((a, d) => a + d.hourlyKwh[h], 0) / n);

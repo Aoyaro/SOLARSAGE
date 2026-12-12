@@ -97,3 +97,7 @@ button.chip{min-height:34px;padding:4px 12px;border-radius:20px;font-size:13px;f
 .tbl table{border-collapse:collapse;font-size:13px;white-space:nowrap}.tbl th,.tbl td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left}
 .tbl th{background:var(--bg)}.tbl .pick{background:#fff4d6}
 .seg .hint{align-self:center}
+.chart-card .seg{margin:0 0 4px}
+.tbl.peaks table{width:100%}.tbl.peaks tr{cursor:pointer}.tbl.peaks tbody tr:hover{background:#fafafa}
+.tbl.peaks tr.sel{background:#fff4d6}.tbl.peaks td.top{color:var(--bad);font-weight:700}
+.tbl.peaks td,.tbl.peaks th{font-variant-numeric:tabular-nums}
