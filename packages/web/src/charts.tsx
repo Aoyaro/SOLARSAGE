@@ -86,7 +86,7 @@ export function heatmapOption(monthlyDays: number[][], scale: number): echarts.E
 export function dayOption(series: { name: string; kw: number[]; kind: 'area' | 'line' | 'dash'; color?: string }[]): echarts.EChartsCoreOption {
   return {
     animationDuration: 600, textStyle: font,
-    legend: { top: 0, left: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 4, textStyle: { color: C.mute, ...font } },
+    legend: { type: 'scroll', top: 0, left: 0, right: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 4, textStyle: { color: C.mute, ...font } },
     grid: { left: 44, right: 16, top: 58, bottom: 28 },
     tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: C.ink } }, valueFormatter: (v: any) => `${Number(v).toFixed(2)} kW` },
     xAxis: { type: 'category', data: HOURS, boundaryGap: false, ...axis, axisLabel: { ...axis.axisLabel, interval: 2 }, splitLine: { show: false } },
@@ -122,7 +122,7 @@ export function loadDayOption(load: number[], solar: number[] | null, solarName:
   });
   return {
     animationDuration: 500, textStyle: font,
-    legend: { top: 0, left: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 8, textStyle: { color: C.mute, ...font } },
+    legend: { type: 'scroll', top: 0, left: 0, right: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 8, textStyle: { color: C.mute, ...font } },
     grid: { left: 44, right: 16, top: 52, bottom: 28 },
     tooltip: { ...tooltip, trigger: 'axis', valueFormatter: (v: number) => `${v.toFixed(2)} kW` },
     xAxis: { type: 'category', data: HOURS, ...axis, axisLabel: { ...axis.axisLabel, interval: 2 }, splitLine: { show: false } },
@@ -136,7 +136,7 @@ export function dailyTotalsOption(days: { date: string; total: number; hours: nu
   const max = Math.max(...days.map(d => d.total)), pmax = Math.max(...days.map(d => d.peak));
   return {
     animationDuration: 500, textStyle: font,
-    legend: { top: 0, left: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 8, textStyle: { color: C.mute, ...font } },
+    legend: { type: 'scroll', top: 0, left: 0, right: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 8, textStyle: { color: C.mute, ...font } },
     grid: { left: 44, right: 44, top: 56, bottom: 28 },
     tooltip: { ...tooltip, trigger: 'axis', formatter: (ps: any) => { const d = days[ps[0].dataIndex]; return `<b>${dayLabel(d.date)}</b><br/>${d.total.toFixed(2)} kWh<br/>${peakName}: ${d.peak.toFixed(2)} kW at ${d.peakAt}${d.hours < 24 ? `<br/>Partial day: ${d.hours} h logged` : ''}`; } },
     xAxis: { type: 'category', data: days.map(d => dayLabel(d.date, true)), ...axis, splitLine: { show: false } },
@@ -183,4 +183,70 @@ export function dayLabel(iso: string, short = false) {
   const [y, m, d] = iso.split('-').map(Number);
   const wd = WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
   return short ? `${wd} ${d}` : `${wd} ${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+const GOOD = '#12805c';
+
+/** Each hour: solar used directly + deficit stacks to the load; surplus stacks on top (only one of deficit/surplus is non-zero). */
+export function matchDayOption(r: { scaled: number[]; direct: number[]; deficit: number[]; surplus: number[] }, load: number[]): echarts.EChartsCoreOption {
+  const bar = (name: string, data: number[], color: string, top = false) => ({
+    name, type: 'bar', stack: 'h', barWidth: '64%', color, data: data.map(v => +v.toFixed(3)),
+    itemStyle: { color, borderRadius: top ? [4, 4, 0, 0] : 0 }
+  });
+  return {
+    animationDuration: 400, textStyle: font,
+    legend: { type: 'scroll', top: 0, left: 0, right: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 8, textStyle: { color: C.mute, ...font } },
+    grid: { left: 44, right: 16, top: 56, bottom: 28 },
+    tooltip: { ...tooltip, trigger: 'axis', valueFormatter: (v: number) => `${v.toFixed(2)} kWh` },
+    xAxis: { type: 'category', data: HOURS, ...axis, axisLabel: { ...axis.axisLabel, interval: 2 }, splitLine: { show: false } },
+    yAxis: { type: 'value', name: 'kWh', nameTextStyle: { color: C.mute, align: 'left' }, ...axis },
+    series: [
+      bar('Solar used directly', r.direct, C.sun),
+      bar('Deficit (battery or grid)', r.deficit, C.worst, true),
+      bar('Surplus (charging or export)', r.surplus, GOOD, true),
+      { name: 'Load', type: 'line', step: 'middle', symbol: 'none', color: C.ink, lineStyle: { color: C.ink, width: 2 }, data: load.map(v => +v.toFixed(3)), z: 5 },
+      { name: 'Solar at trial size', type: 'line', smooth: 0.3, symbol: 'none', color: C.sun2, lineStyle: { color: C.sun2, width: 2, type: 'dashed' }, data: r.scaled.map(v => +v.toFixed(3)), z: 5 }
+    ]
+  };
+}
+
+/** Deficit, surplus and direct use against array size, with the trial size and the night floor marked. */
+export function sensitivityOption(rows: { kwp: number; deficit: number; surplus: number; direct: number }[], trial: number, floor: number, matchKwp: number): echarts.EChartsCoreOption {
+  const line = (name: string, key: 'deficit' | 'surplus' | 'direct', color: string, width = 3) => ({
+    name, type: 'line', smooth: 0.2, symbol: 'none', color, lineStyle: { color, width }, data: rows.map(r => [r.kwp, +r[key].toFixed(2)])
+  });
+  return {
+    animationDuration: 400, textStyle: font,
+    legend: { type: 'scroll', top: 0, left: 0, right: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 8, textStyle: { color: C.mute, ...font } },
+    grid: { left: 52, right: 24, top: 74, bottom: 40 },
+    tooltip: { ...tooltip, trigger: 'axis', formatter: (ps: any) => `<b>${ps[0].value[0]} kWp</b><br/>` + ps.map((p: any) => `${p.marker}${p.seriesName}: ${p.value[1].toFixed(1)} kWh`).join('<br/>') },
+    xAxis: { type: 'value', name: 'Array size, kWp', nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: C.mute }, ...axis, min: 0, max: rows[rows.length - 1].kwp },
+    yAxis: { type: 'value', name: 'kWh/day', nameTextStyle: { color: C.mute, align: 'left' }, ...axis },
+    series: [
+      { ...line('Deficit', 'deficit', C.worst),
+        markLine: { symbol: 'none', silent: true, data: [
+          { xAxis: trial, lineStyle: { color: C.ink, width: 2 }, label: { formatter: `Trial ${trial}`, color: C.ink, fontWeight: 700, position: 'end', rotate: 0 } },
+          ...(matchKwp > 0 && matchKwp < rows[rows.length - 1].kwp ? [{ xAxis: +matchKwp.toFixed(1), lineStyle: { color: C.mute, type: 'dashed' as const }, label: { formatter: `Solar = load ${matchKwp.toFixed(1)}`, color: C.mute, position: 'end' as const, rotate: 0 } }] : []),
+          { yAxis: +floor.toFixed(2), lineStyle: { color: C.worst, type: 'dotted' as const, width: 1.5 }, label: { formatter: `Night load ${floor.toFixed(1)} kWh`, color: C.worst, position: 'insideEndBottom' as const, fontWeight: 700 } }
+        ] } },
+      line('Surplus', 'surplus', GOOD),
+      line('Used directly', 'direct', C.sun2, 2)
+    ]
+  };
+}
+
+/** Deficit and surplus for each month's average day at the trial size. */
+export function monthlyMatchOption(rows: { deficit: number; surplus: number }[], selected: number | null, worst: number): echarts.EChartsCoreOption {
+  return {
+    animationDuration: 400, textStyle: font,
+    legend: { type: 'scroll', top: 0, left: 0, right: 0, icon: 'roundRect', itemWidth: 14, itemHeight: 8, textStyle: { color: C.mute, ...font } },
+    grid: { left: 44, right: 16, top: 48, bottom: 28 },
+    tooltip: { ...tooltip, trigger: 'axis', valueFormatter: (v: number) => `${v.toFixed(1)} kWh/day` },
+    xAxis: { type: 'category', data: MONTHS.map((m, i) => (i === worst ? `${m} ▼` : m)), ...axis, splitLine: { show: false } },
+    yAxis: { type: 'value', name: 'kWh/day', nameTextStyle: { color: C.mute, align: 'left' }, ...axis },
+    series: [
+      { name: 'Deficit', type: 'bar', color: C.worst, barGap: '10%', data: rows.map((r, m) => ({ value: +r.deficit.toFixed(2), itemStyle: { color: C.worst, opacity: selected == null || selected === m ? 1 : 0.4, borderRadius: [4, 4, 0, 0] } })) },
+      { name: 'Surplus', type: 'bar', color: GOOD, data: rows.map((r, m) => ({ value: +r.surplus.toFixed(2), itemStyle: { color: GOOD, opacity: selected == null || selected === m ? 1 : 0.4, borderRadius: [4, 4, 0, 0] } })) }
+    ]
+  };
 }

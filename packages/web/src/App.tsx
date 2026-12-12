@@ -5,6 +5,7 @@ import { EChart, monthlyOption, heatmapOption, dayOption, MONTHS } from './chart
 import { SiteMap } from './SiteMap';
 import { acmeTestGeneration } from './testData';
 import { LoadStep } from './Load';
+import { MatchStep } from './Match';
 import { Field, Kpi } from './ui';
 
 const STORE = 'solarsage.projects.v1';
@@ -30,8 +31,8 @@ export default function App() {
   const p = projects.find(x => x.id === curId) ?? projects[0];
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [notes, setNotes] = useState<string[]>([]);
-  const [step, setStep] = useState(() => (location.hash === '#load' ? 2 : 1));
-  const go = (i: number) => { setStep(i); history.replaceState(null, '', i === 2 ? '#load' : '#site'); window.scrollTo({ top: 0 }); };
+  const [step, setStep] = useState(() => ({ '#load': 2, '#match': 3 } as Record<string, number>)[location.hash] ?? 1);
+  const go = (i: number) => { setStep(i); history.replaceState(null, '', ['#site', '#site', '#load', '#match'][i]); window.scrollTo({ top: 0 }); };
   const [nonce, setNonce] = useState(0);
   const [, tick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null), pvRef = useRef<HTMLInputElement>(null);
@@ -109,17 +110,22 @@ export default function App() {
       </header>
 
       <nav className="steps" aria-label="Design steps">
-        {STEPS.map((s, i) => i < 3
-          ? <button key={s} className="step on" aria-current={(step === 2 ? i === 2 : i < 2) ? 'step' : undefined} onClick={() => go(i === 2 ? 2 : 1)}><i>{i + 1}</i><span>{s}</span></button>
+        {STEPS.map((s, i) => i < 4
+          ? <button key={s} className="step on" aria-current={(step >= 2 ? i === step : i < 2) ? 'step' : undefined} onClick={() => go(Math.max(1, i))}><i>{i + 1}</i><span>{s}</span></button>
           : <div key={s} className="step" title="Coming in a later step"><i>{i + 1}</i><span>{s}</span></div>)}
       </nav>
 
       {notes.length > 0 && <div className="notes" role="status"><div>{notes.map((n, i) => <p key={i}>{n}</p>)}</div><button className="link" onClick={() => setNotes([])}>Dismiss</button></div>}
 
-      {step === 2 ? (
+      {step === 3 ? (
+        <main className="page">
+          <MatchStep p={p} update={update} g={g?.monthlyDays ? g : null} day={day} go={go} />
+          <div className="next"><button onClick={() => go(2)}>Back to load</button></div>
+        </main>
+      ) : step === 2 ? (
         <main className="page">
           <LoadStep p={p} update={update} solar={day ? day.kw.map(v => v * scale) : null} solarName={day ? `${day.label} at ${p.trialKwp} kWp` : ''} />
-          <div className="next"><button onClick={() => go(1)}>Back to site and generation</button></div>
+          <div className="next"><button onClick={() => go(1)}>Back to site and generation</button><button className="pri" onClick={() => go(3)}>Next: hourly match</button></div>
         </main>
       ) : (
       <main className="grid">
