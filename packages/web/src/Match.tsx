@@ -59,7 +59,7 @@ export function MatchStep({ p, update, g, day, go }: {
             </select>
           </div>
         </div>
-        <p className="hint">Design day: <b>{day.label}</b>. <OwnerOnly>{Math.abs(ref - p.trialKwp) < 1e-3 ? <>Solar = PVGIS run at exactly {ref} kWp (not scaled). </> : <>Solar at {p.trialKwp} kWp = PVGIS output × {p.trialKwp} ÷ {ref} kWp (scaled until the exact run arrives). </>}</OwnerOnly>Solar energy equals the load at <b>{fmt(matchKwp, 1)} kWp</b>.</p>
+        <p className="hint">Design day: <b>{day.label}</b>. <OwnerOnly>{Math.abs(ref - p.trialKwp) < 1e-3 ? <>Solar = PVGIS run at exactly {ref} kWp (not scaled). </> : <>Solar at {p.trialKwp} kWp = PVGIS output × {p.trialKwp} ÷ {ref} kWp (scaled). </>}</OwnerOnly>Solar energy equals the load at <b>{fmt(matchKwp, 1)} kWp</b>.</p>
 
         <div className="kpis six">
           <Kpi value={fmt(t.load, 1)} unit="kWh" label="Load" />

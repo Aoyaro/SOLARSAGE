@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { newProject, importMuseExport, validCoords, worstMonth, designDay, type Project, type Generation } from '@solarsage/engine';
+import { offlineGeneration } from './offline';
 import { fetchGeneration, generationFromFile, pvgisDirectUrl } from './pvgisClient';
 import { EChart, monthlyOption, heatmapOption, dayOption, MONTHS } from './charts';
 import { SiteMap } from './SiteMap';
@@ -23,6 +24,24 @@ function loadStore(): Project[] {
 
 /** PVGIS is always run at the design array size, so solar is exact, not scaled. */
 const pvgisKwp = (p: Project) => (p.trialKwp > 0 ? p.trialKwp : p.refKwp);
+
+/** Same site and orientation (array size may differ): safe to scale. */
+function sameSite(p: Project, g: Generation | null) {
+  return !!g?.monthlyDays && g.source === 'pvgis' && Math.abs(g.inputLat - p.lat) < 1e-6 && Math.abs(g.inputLon - p.lon) < 1e-6 && g.inputTilt === p.tilt && g.inputLossPct === p.lossPct && g.inputBearing === p.bearing;
+}
+
+/** Plain-language line saying which solar data is in use, when it is not an exact PVGIS run. */
+function sourceNote(p: Project, g: Generation | null, failed: boolean): { warn: boolean; text: string } | null {
+  if (!g?.monthlyDays || g.source === 'test-data') return null;
+  const kwp = pvgisKwp(p);
+  if (g.source === 'offline-table') {
+    const diff = [g.inputTilt !== p.tilt && `tilt ${p.tilt}°`, g.inputBearing !== p.bearing && `bearing ${p.bearing}°`, g.inputLossPct !== p.lossPct && `loss ${p.lossPct}%`].filter(Boolean);
+    return { warn: true, text: `No internet: solar comes from the built-in table for ${g.storedSite}, ${g.storedKm} km from this site (12° tilt, facing north, 14% loss), adjusted to ${kwp} kWp.` + (diff.length ? ` Your ${diff.join(', ')} differ from the table, so treat the solar figures as approximate.` : '') + ' PVGIS will be fetched when you are back online.' };
+  }
+  if (!sameSite(p, g)) return { warn: true, text: `The solar data shown is for a different site or orientation (${g.inputLat.toFixed(4)}, ${g.inputLon.toFixed(4)}, ${g.inputTilt}° tilt). Reconnect to fetch PVGIS for this site, or upload a PVGIS file.` };
+  if (Math.abs(g.inputPeakKwp - kwp) > 1e-3) return { warn: failed, text: `${failed ? 'No connection to PVGIS: u' : 'U'}sing the PVGIS run of ${new Date(g.fetchedAt).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' })} at ${g.inputPeakKwp} kWp, adjusted to ${kwp} kWp.${failed ? ' The exact run will be fetched when you are back online.' : ''}` };
+  return null;
+}
 
 function genMatches(p: Project, g: Generation | null) {
   if (!g?.monthlyDays) return false;
@@ -56,13 +75,23 @@ export default function App() {
     const t = setTimeout(async () => {
       setStatus({ kind: 'loading', since: Date.now() });
       try { const gen = await fetchGeneration(req, ac.signal); lastDone.current = reqKey; update({ generation: gen }); setStatus({ kind: 'ok' }); }
-      catch (e) { if ((e as Error).name !== 'AbortError') setStatus({ kind: 'error', msg: (e as Error).message }); }
+      catch (e) {
+        if ((e as Error).name === 'AbortError') return;
+        if (!sameSite(p, p.generation)) {
+          const off = await offlineGeneration(p.lat, p.lon).catch(() => null);
+          if (ac.signal.aborted) return;
+          if (off) update({ generation: off });
+        }
+        setStatus({ kind: 'error', msg: (e as Error).message });
+      }
     }, 1500);
     return () => { clearTimeout(t); ac.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needFetch, p.id, p.lat, p.lon, p.tilt, p.bearing, p.lossPct, p.refKwp, p.trialKwp, nonce]);
 
   const g = p.generation;
+  useEffect(() => { const on = () => setNonce(n => n + 1); window.addEventListener('online', on); return () => window.removeEventListener('online', on); }, []);
+  const srcNote = status.kind === 'loading' ? null : sourceNote(p, g, status.kind === 'error');
   const day = useMemo(() => { try { return g?.monthlyDays ? designDay(g, p.designDay, p.designMonth) : null; } catch { return null; } }, [g, p.designDay, p.designMonth]);
   const wm = g ? worstMonth(g.monthlyYield) : -1;
   const scale = g ? p.trialKwp / g.inputPeakKwp : 1;
@@ -122,6 +151,7 @@ export default function App() {
       </nav>
 
       {status.kind === 'loading' && g?.monthlyDays && <div className="notes" role="status"><p>Fetching exact PVGIS output for {pvgisKwp(p)} kWp ({Math.round((Date.now() - status.since) / 1000)} s). Until it arrives, figures are scaled from the {g.inputPeakKwp} kWp run.</p></div>}
+      {srcNote && <div className={`notes${srcNote.warn ? ' warn' : ''}`} role="status"><p>{srcNote.text}</p>{status.kind === 'error' && <button className="link" onClick={() => setNonce(n => n + 1)}>Retry PVGIS</button>}</div>}
       {notes.length > 0 && <div className="notes" role="status"><div>{notes.map((n, i) => <p key={i}>{n}</p>)}</div><button className="link" onClick={() => setNotes([])}>Dismiss</button></div>}
 
       {step === 4 ? (
@@ -170,7 +200,7 @@ export default function App() {
             <div className="card-h">
               <h2>Generation <small>PVGIS hourly data, Nairobi time (GMT+3)</small></h2>
               <span className={`pill ${g?.source === 'test-data' ? 'test' : status.kind}`}>
-                {g?.source === 'test-data' ? 'Test data' : status.kind === 'loading' ? 'Fetching' : status.kind === 'error' ? 'Failed' : g?.monthlyDays ? 'Live PVGIS data' : 'Waiting for site'}
+                {g?.source === 'test-data' ? 'Test data' : status.kind === 'loading' ? 'Fetching' : g?.source === 'offline-table' ? 'Offline table' : status.kind === 'error' ? (g?.monthlyDays ? 'Offline' : 'Failed') : g?.monthlyDays ? 'Live PVGIS data' : 'Waiting for site'}
               </span>
             </div>
 
@@ -233,7 +263,7 @@ export default function App() {
                   <summary>Data source and settings stored with this project</summary>
                   <dl>
                     {([
-                      ['Source', g.source === 'test-data' ? 'Test data, not this site' : 'PVGIS (EU Joint Research Centre)'],
+                      ['Source', g.source === 'test-data' ? 'Test data, not this site' : g.source === 'offline-table' ? `Built-in table: ${g.storedSite} (${g.storedKm} km away), PVGIS` : 'PVGIS (EU Joint Research Centre)'],
                       ['Location', `${g.inputLat}, ${g.inputLon}${g.elevation != null ? `, ${g.elevation} m` : ''}`],
                       ['Tilt / bearing', `${g.inputTilt}° / ${g.inputBearing}°`], ['System loss', `${g.inputLossPct}%`], ['Reference size', `${g.inputPeakKwp} kWp`],
                       ['Radiation data', g.radiationDb ?? '–'], ['Weather data', g.meteoDb ?? '–'], ['Years', g.years ?? '–'],

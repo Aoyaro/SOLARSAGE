@@ -2,7 +2,10 @@
 import { Hourly, sum } from './load';
 
 export interface Generation {
-  source: 'pvgis' | 'nasa-power' | 'test-data';
+  source: 'pvgis' | 'nasa-power' | 'test-data' | 'offline-table';
+  /** offline-table only: the stored county site used and its distance from the project site */
+  storedSite?: string;
+  storedKm?: number;
   inputLat: number;
   inputLon: number;
   inputTilt: number;
