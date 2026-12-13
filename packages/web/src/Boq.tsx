@@ -6,23 +6,28 @@ import { findBattery } from './equipmentStore';
 const kes = (v: number) => v.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const VAT_LABEL: Record<Vat, string> = { exempt: 'VAT exempt', inclusive: 'VAT inclusive', plus16: '+16% VAT' };
 
+export const mountingOf = (p: Project): MountingType => ((p.boqMountingType as MountingType) in MOUNTING ? (p.boqMountingType as MountingType) : p.mounting === 'ground' ? 'ground' : 'pitched');
+
+/** The BoQ for the design as it stands (null when the design is not complete). */
+export function boqFrom(p: Project, r: ReturnType<typeof panelBlockers>) {
+  if (!r.d) return null;
+  const { d, panel, S, T, stale, fromMatch } = r;
+  const count = S && T && !stale ? S * T : fromMatch!.modules;
+  const bat = findBattery(p.batteryModelId);
+  return buildBoq({
+    panel: panel ? { id: panel.id, label: `${panel.brand} ${panel.model}`, watts: panel.watts, count } : null,
+    inverter: d.inverter ? { id: d.inverter.id, label: `${d.inverter.brand} ${d.inverter.model}`, count: d.invCount } : null,
+    controller: d.controller ? { id: d.controller.id, label: `${d.controller.brand} ${d.controller.model}`, count: d.ctrlCount } : null,
+    battery: d.units > 0 ? { id: bat?.id ?? null, label: bat ? `${bat.brand} ${bat.model}` : `Battery unit ${d.unitKwh} kWh (no model picked)`, count: d.units } : null,
+    mounting: mountingOf(p), overrides: p.boqPrices, extras: p.boqExtras
+  });
+}
+
 /** Step 8: priced BoQ from the design. Locked until the panel step has no failures. */
 export function BoqStep({ p, update, day, go }: { p: Project; update: (x: Partial<Project>) => void; day: { kw: number[]; label: string } | null; go: (i: number) => void }) {
   const r = useMemo(() => panelBlockers(p, day), [p, day]);
-  const mounting: MountingType = (p.boqMountingType as MountingType) in MOUNTING ? (p.boqMountingType as MountingType) : p.mounting === 'ground' ? 'ground' : 'pitched';
-  const boq = useMemo(() => {
-    if (!r.d) return null;
-    const { d, panel, S, T, stale, fromMatch } = r;
-    const count = S && T && !stale ? S * T : fromMatch!.modules;
-    const bat = findBattery(p.batteryModelId);
-    return buildBoq({
-      panel: panel ? { id: panel.id, label: `${panel.brand} ${panel.model}`, watts: panel.watts, count } : null,
-      inverter: d.inverter ? { id: d.inverter.id, label: `${d.inverter.brand} ${d.inverter.model}`, count: d.invCount } : null,
-      controller: d.controller ? { id: d.controller.id, label: `${d.controller.brand} ${d.controller.model}`, count: d.ctrlCount } : null,
-      battery: d.units > 0 ? { id: bat?.id ?? null, label: bat ? `${bat.brand} ${bat.model}` : `Battery unit ${d.unitKwh} kWh (no model picked)`, count: d.units } : null,
-      mounting, overrides: p.boqPrices, extras: p.boqExtras
-    });
-  }, [r, p.boqPrices, p.boqExtras, p.batteryModelId, mounting]);
+  const mounting = mountingOf(p);
+  const boq = useMemo(() => boqFrom(p, r), [r, p]);
 
   if (!day || !r.d) return <div className="card"><div className="empty"><p>Finish the design first.</p><button className="pri" onClick={() => go(2)}>Go to load</button></div></div>;
   if (r.blockers.length) return <div className="card"><div className="card-h"><h2>Priced bill of quantities</h2><span className="tag">Step 8</span></div>

@@ -11,6 +11,8 @@ import { BatteryStep } from './Battery';
 import { InverterStep } from './Inverter';
 import { PanelStep, panelBlockers } from './Panels';
 import { BoqStep } from './Boq';
+import { saveProjectFile, downloadDesignCsv } from './exportDesign';
+import { loadCustom, saveCustom } from './equipmentStore';
 import { Field, Kpi } from './ui';
 
 const STORE = 'solarsage.projects.v1';
@@ -113,8 +115,15 @@ export default function App() {
 
   const importFile = async (f: File) => {
     try {
-      const { projects: got, warnings } = importMuseExport(JSON.parse(await f.text()));
-      const fresh = got.map(x => ({ ...x, id: `muse-${x.id ?? crypto.randomUUID()}` }));
+      const json = JSON.parse(await f.text());
+      const { projects: got, warnings } = importMuseExport(json);
+      const ours = json?.source === 'SolarSage';
+      if (ours && json.customEquipment) {
+        const c = loadCustom(), add = json.customEquipment;
+        const merge = <T extends { id: string }>(a: T[], b: T[] = []) => [...a.filter(x => !b.some(y => y.id === x.id)), ...b];
+        saveCustom({ batteries: merge(c.batteries, add.batteries), inverters: merge(c.inverters, add.inverters) });
+      }
+      const fresh = got.map(x => ({ ...x, id: ours ? String(x.id ?? crypto.randomUUID()) : `muse-${x.id ?? crypto.randomUUID()}` }));
       setProjects(ps => [...ps.filter(x => !fresh.some(n => n.id === x.id)), ...fresh]);
       setCurId(fresh[0].id);
       setNotes([`Imported ${fresh.length} project(s): ${fresh.map(x => x.name).join(', ')}.`, ...warnings]);
@@ -142,7 +151,9 @@ export default function App() {
             {projects.map(x => <option key={String(x.id)} value={String(x.id)}>{x.name}</option>)}
           </select>
           <button onClick={() => { const n = { ...newProject('New project'), id: crypto.randomUUID() }; setProjects(ps => [...ps, n]); setCurId(n.id); }}>New project</button>
-          <button onClick={() => fileRef.current?.click()}>Import</button>
+          <button onClick={() => fileRef.current?.click()} title="Open a SolarSage project file or a Muse export">Open file</button>
+          <button onClick={() => saveProjectFile([p], p.name || 'project')} title="Save this project as a file you can open again">Save file</button>
+          <button onClick={() => downloadDesignCsv(p, day)} title="Design report and priced BoQ as a spreadsheet">Export CSV</button>
           <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importFile(f); }} />
         </div>
       </header>
