@@ -14,6 +14,8 @@ import { BoqStep } from './Boq';
 import { saveProjectFile, downloadDesignCsv } from './exportDesign';
 import { loadCustom, saveCustom } from './equipmentStore';
 import { Field, Kpi } from './ui';
+import { supabase, getProfile, accessFor, pullProjects, pushProjects, mergeProjects, type Profile, type User } from './cloud';
+import { AccountPanel, AccountGate, accessLabel } from './Account';
 
 const STORE = 'solarsage.projects.v1';
 const STEPS = ['Site', 'Generation', 'Load', 'Hourly match', 'Inverter', 'Battery', 'Panels', 'Priced BoQ'];
@@ -66,6 +68,55 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement>(null), pvRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify(projects)); } catch { /* storage blocked */ } }, [projects]);
+
+  // Account: sign-in state, plan, and project sync with the cloud.
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [showAccount, setShowAccount] = useState(false), [recovery, setRecovery] = useState(false);
+  const [sync, setSync] = useState('saved on this device only');
+  const projectsRef = useRef(projects); projectsRef.current = projects;
+  const synced = useRef<Map<string, string> | null>(null); // project id -> updatedAt last saved to the cloud
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { setUser(data.session?.user ?? null); setAuthReady(true); });
+    const { data } = supabase.auth.onAuthStateChange((ev, session) => {
+      setUser(session?.user ?? null); setAuthReady(true);
+      if (ev === 'PASSWORD_RECOVERY') { setRecovery(true); setShowAccount(true); }
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+  const uid = user?.id;
+  useEffect(() => {
+    synced.current = null; setProfile(null);
+    if (!uid) { setSync('saved on this device only'); return; }
+    let live = true;
+    (async () => {
+      const pr = await getProfile(); if (live) setProfile(pr.profile);
+      setSync('syncing…');
+      try {
+        const cloud = await pullProjects(); if (!live) return;
+        const { merged, toPush } = mergeProjects(projectsRef.current, cloud);
+        setProjects(merged);
+        await pushProjects(toPush);
+        const map = new Map<string, string>(cloud.map(r => [r.id, r.updated_at]));
+        toPush.forEach(x => map.set(String(x.id), x.updatedAt));
+        synced.current = map; setSync('saved to your account');
+      } catch (e) { if (live) setSync(`not synced (${(e as Error).message})`); }
+    })();
+    return () => { live = false; };
+  }, [uid]);
+  useEffect(() => {
+    if (!uid || !synced.current) return;
+    const dirty = projects.filter(x => synced.current!.get(String(x.id)) !== x.updatedAt);
+    if (!dirty.length) return;
+    const t = setTimeout(async () => {
+      try { await pushProjects(dirty); dirty.forEach(x => synced.current?.set(String(x.id), x.updatedAt)); setSync('saved to your account'); }
+      catch (e) { setSync(navigator.onLine ? `not synced (${(e as Error).message})` : 'offline: will sync when you reconnect'); }
+    }, 2000);
+    return () => clearTimeout(t);
+  }, [projects, uid, nonce]);
+  const access = accessFor(user, profile);
+  const locked = authReady && !access.ok;
   useEffect(() => { if (status.kind !== 'loading') return; const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, [status.kind]);
 
   const update = useCallback((patch: Partial<Project>) => setProjects(ps => ps.map(x => (x.id === curId ? { ...x, ...patch, updatedAt: new Date().toISOString() } : x))), [curId]);
@@ -154,6 +205,7 @@ export default function App() {
           <button onClick={() => fileRef.current?.click()} title="Open a SolarSage project file or a Muse export">Open file</button>
           <button onClick={() => saveProjectFile([p], p.name || 'project')} title="Save this project as a file you can open again">Save file</button>
           <button onClick={() => downloadDesignCsv(p, day)} title="Design report and priced BoQ as a spreadsheet">Export CSV</button>
+          <button className={`acct${access.ok ? '' : ' off'}`} onClick={() => setShowAccount(true)} title={user?.email ?? 'Sign in or create an account'}>{user ? accessLabel(access) : 'Sign in'}</button>
           <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importFile(f); }} />
         </div>
       </header>
@@ -168,7 +220,11 @@ export default function App() {
       {srcNote && <div className={`notes${srcNote.warn ? ' warn' : ''}`} role="status"><p>{srcNote.text}</p>{status.kind === 'error' && <button className="link" onClick={() => setNonce(n => n + 1)}>Retry PVGIS</button>}</div>}
       {notes.length > 0 && <div className="notes" role="status"><div>{notes.map((n, i) => <p key={i}>{n}</p>)}</div><button className="link" onClick={() => setNotes([])}>Dismiss</button></div>}
 
-      {step === 6 ? (
+      {showAccount && <AccountPanel user={user} access={access} sync={sync} recovery={recovery} onClose={() => { setShowAccount(false); setRecovery(false); }} />}
+
+      {step >= 3 && locked ? (
+        <AccountGate access={access} open={() => setShowAccount(true)} />
+      ) : step === 6 ? (
         <main className="page">
           <PanelStep p={p} update={update} day={day} go={go} />
           <div className="next"><button onClick={() => go(5)}>Back to battery</button><button className="pri" disabled={panelBlockers(p, day).blockers.length > 0} title="Fix the listed failures first" onClick={() => go(7)}>Next: priced BoQ</button></div>
