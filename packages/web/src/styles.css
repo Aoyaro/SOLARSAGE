@@ -145,3 +145,7 @@ button.chip{min-height:34px;padding:4px 12px;border-radius:20px;font-size:13px;f
 .smppt.empty em{font-size:12px;color:var(--mut,#888)}
 .sstr{display:flex;align-items:center;gap:2px;flex-wrap:wrap}.sstr b{width:10px;height:16px;background:#1f4e8c;border-radius:2px;display:inline-block}.sstr em{margin-left:8px;font-size:12px;font-style:normal}
 button:disabled,button.pri:disabled{opacity:.45;cursor:not-allowed}
+.tbl.boq td input,.tbl.boq td select{width:100%;min-width:90px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;font:inherit}
+.tbl.boq td input.own{background:#fff4d6}.tbl.boq tr.nop td{background:#fff8ec}.tbl.boq small{color:var(--mut,#666)}.tbl.boq small.warnt{color:#b45309}
+.tbl.boq td:first-child{white-space:normal;min-width:220px}
+@media print{nav.steps,header,.next,.row,.notes{display:none!important}}

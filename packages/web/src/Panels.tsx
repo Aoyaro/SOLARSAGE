@@ -129,7 +129,7 @@ export function PanelStep({ p, update, day, go }: { p: Project; update: (x: Part
 
       <div className={blockers.length ? 'notes warn' : 'notes'} role="status">
         {blockers.length ? <div><p><b>Fix {blockers.length === 1 ? 'this' : `these ${blockers.length}`} before moving on:</b></p>{blockers.map((b, i) => <p key={i}>• {b}</p>)}</div>
-          : <p><b>All checks pass.</b> The design is ready for the priced bill of quantities, which comes next.</p>}
+          : <p><b>All checks pass.</b> The design is ready for the priced bill of quantities.</p>}
       </div>
     </section>
   );

@@ -37,6 +37,8 @@ export interface Project {
   inverterCount?: number | null;
   /** MPPT charge controllers for inverter/chargers (Victron); null = recommended */
   controllerModelId?: string | null; controllerCount?: number | null;
+  /** step 8: your unit prices by line key, and lines you added */
+  boqPrices?: Record<string, number>; boqExtras?: { id: string; item: string; qty: number; unitPrice: number; vat: 'exempt' | 'inclusive' | 'plus16' }[];
   /** step 7 (13 Dec 2026): panel pick, string layout (null = not chosen yet), design temperatures in °C */
   panelId?: string | null; stringSeries?: number | null; stringCount?: number | null; tColdC?: number; tCellHotC?: number;
   inverterMarginPct: number; inverterPhase: 'single' | 'three' | string; inverterPvRatio: number; inverterSurgeKw: number | null; inverterUnitKw: number | null;

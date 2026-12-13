@@ -9,7 +9,8 @@ import { LoadStep } from './Load';
 import { MatchStep } from './Match';
 import { BatteryStep } from './Battery';
 import { InverterStep } from './Inverter';
-import { PanelStep } from './Panels';
+import { PanelStep, panelBlockers } from './Panels';
+import { BoqStep } from './Boq';
 import { Field, Kpi } from './ui';
 
 const STORE = 'solarsage.projects.v1';
@@ -56,8 +57,8 @@ export default function App() {
   const p = projects.find(x => x.id === curId) ?? projects[0];
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [notes, setNotes] = useState<string[]>([]);
-  const [step, setStep] = useState(() => ({ '#load': 2, '#match': 3, '#inverter': 4, '#battery': 5, '#panels': 6 } as Record<string, number>)[location.hash] ?? 1);
-  const go = (i: number) => { setStep(i); history.replaceState(null, '', ['#site', '#site', '#load', '#match', '#inverter', '#battery', '#panels'][i]); window.scrollTo({ top: 0 }); };
+  const [step, setStep] = useState(() => ({ '#load': 2, '#match': 3, '#inverter': 4, '#battery': 5, '#panels': 6, '#boq': 7 } as Record<string, number>)[location.hash] ?? 1);
+  const go = (i: number) => { setStep(i); history.replaceState(null, '', ['#site', '#site', '#load', '#match', '#inverter', '#battery', '#panels', '#boq'][i]); window.scrollTo({ top: 0 }); };
   const [nonce, setNonce] = useState(0);
   const [, tick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null), pvRef = useRef<HTMLInputElement>(null);
@@ -147,7 +148,7 @@ export default function App() {
       </header>
 
       <nav className="steps" aria-label="Design steps">
-        {STEPS.map((s, i) => i < 7
+        {STEPS.map((s, i) => i < 8
           ? <button key={s} className="step on" aria-current={(step >= 2 ? i === step : i < 2) ? 'step' : undefined} onClick={() => go(Math.max(1, i))}><i>{i + 1}</i><span>{s}</span></button>
           : <div key={s} className="step" title="Coming in a later step"><i>{i + 1}</i><span>{s}</span></div>)}
       </nav>
@@ -159,7 +160,12 @@ export default function App() {
       {step === 6 ? (
         <main className="page">
           <PanelStep p={p} update={update} day={day} go={go} />
-          <div className="next"><button onClick={() => go(5)}>Back to battery</button><button className="pri" disabled title="The priced BoQ is the next step to be built">Next: priced BoQ</button></div>
+          <div className="next"><button onClick={() => go(5)}>Back to battery</button><button className="pri" disabled={panelBlockers(p, day).blockers.length > 0} title="Fix the listed failures first" onClick={() => go(7)}>Next: priced BoQ</button></div>
+        </main>
+      ) : step === 7 ? (
+        <main className="page">
+          <BoqStep p={p} update={update} day={day} go={go} />
+          <div className="next"><button onClick={() => go(6)}>Back to panels</button></div>
         </main>
       ) : step === 5 ? (
         <main className="page">
