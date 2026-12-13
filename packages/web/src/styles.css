@@ -138,3 +138,4 @@ button.chip{min-height:34px;padding:4px 12px;border-radius:20px;font-size:13px;f
 .cards2{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:20px}@media(max-width:900px){.cards2{grid-template-columns:1fr}}
 .custom{margin-top:12px;border:1px dashed #f5a35c}
 .field.guessed .inp{background:#fff4d6;border-color:#f0b400}
+.tbl tr.cap td{color:var(--bad)}

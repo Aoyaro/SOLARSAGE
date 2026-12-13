@@ -12,7 +12,7 @@ import { InverterStep } from './Inverter';
 import { Field, Kpi } from './ui';
 
 const STORE = 'solarsage.projects.v1';
-const STEPS = ['Site', 'Generation', 'Load', 'Hourly match', 'Battery', 'Inverter', 'Panels', 'Priced BoQ'];
+const STEPS = ['Site', 'Generation', 'Load', 'Hourly match', 'Inverter', 'Battery', 'Panels', 'Priced BoQ'];
 const MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -55,8 +55,8 @@ export default function App() {
   const p = projects.find(x => x.id === curId) ?? projects[0];
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [notes, setNotes] = useState<string[]>([]);
-  const [step, setStep] = useState(() => ({ '#load': 2, '#match': 3, '#battery': 4, '#inverter': 5 } as Record<string, number>)[location.hash] ?? 1);
-  const go = (i: number) => { setStep(i); history.replaceState(null, '', ['#site', '#site', '#load', '#match', '#battery', '#inverter'][i]); window.scrollTo({ top: 0 }); };
+  const [step, setStep] = useState(() => ({ '#load': 2, '#match': 3, '#inverter': 4, '#battery': 5 } as Record<string, number>)[location.hash] ?? 1);
+  const go = (i: number) => { setStep(i); history.replaceState(null, '', ['#site', '#site', '#load', '#match', '#inverter', '#battery'][i]); window.scrollTo({ top: 0 }); };
   const [nonce, setNonce] = useState(0);
   const [, tick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null), pvRef = useRef<HTMLInputElement>(null);
@@ -157,18 +157,18 @@ export default function App() {
 
       {step === 5 ? (
         <main className="page">
-          <InverterStep p={p} update={update} day={day} go={go} />
-          <div className="next"><button onClick={() => go(4)}>Back to battery</button></div>
+          <BatteryStep p={p} update={update} day={day} go={go} />
+          <div className="next"><button onClick={() => go(4)}>Back to inverter</button></div>
         </main>
       ) : step === 4 ? (
         <main className="page">
-          <BatteryStep p={p} update={update} day={day} go={go} />
-          <div className="next"><button onClick={() => go(3)}>Back to hourly match</button><button className="pri" onClick={() => go(5)}>Next: inverter</button></div>
+          <InverterStep p={p} update={update} day={day} go={go} />
+          <div className="next"><button onClick={() => go(3)}>Back to hourly match</button><button className="pri" onClick={() => go(5)}>Next: battery</button></div>
         </main>
       ) : step === 3 ? (
         <main className="page">
           <MatchStep p={p} update={update} g={g?.monthlyDays ? g : null} day={day} go={go} />
-          <div className="next"><button onClick={() => go(2)}>Back to load</button><button className="pri" onClick={() => go(4)}>Next: battery</button></div>
+          <div className="next"><button onClick={() => go(2)}>Back to load</button><button className="pri" onClick={() => go(4)}>Next: inverter</button></div>
         </main>
       ) : step === 2 ? (
         <main className="page">
