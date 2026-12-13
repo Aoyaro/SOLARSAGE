@@ -131,3 +131,10 @@ button.chip{min-height:34px;padding:4px 12px;border-radius:20px;font-size:13px;f
 .check.fail{background:#fdf3f2;border-color:#f5c2bd}.check.fail>b{color:var(--bad)}
 .check.warn{background:#fff8e1;border-color:#ffe08a}.check.warn>b{color:#8a5a00}
 .toggle{display:flex;gap:10px;align-items:center;font-weight:600;margin-top:6px}.toggle input{width:20px;min-height:20px;height:20px;accent-color:var(--sun2)}
+.field.wide{grid-column:1/-1}
+.picker select{width:100%}
+.spec{margin:12px 0 4px}.spec .tbl th{text-align:left;font-weight:500;color:var(--mut,#666);width:45%}.spec .tbl td{font-weight:600}
+.na{font-weight:400;color:#a0a0a0}
+.cards2{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:20px}@media(max-width:900px){.cards2{grid-template-columns:1fr}}
+.custom{margin-top:12px;border:1px dashed #f5a35c}
+.field.guessed .inp{background:#fff4d6;border-color:#f0b400}

@@ -5,26 +5,17 @@ import {
 } from '@solarsage/engine';
 import { EChart, socOption, HOURS } from './charts';
 import { Field, Kpi, OwnerOnly, isOwner } from './ui';
+import { currentDesign } from './design';
+import { ModelPicker, SpecTable } from './Equipment';
 
 const fmt = (v: number, d = 2) => v.toLocaleString('en-KE', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Partial<Project>) => void; day: { kw: number[]; label: string } | null; go: (i: number) => void }) {
   const [showWalk, setShowWalk] = useState(false);
-  const load = useMemo(() => { try { return projectLoad(p, scheduleToHourly); } catch { return null; } }, [p]);
-  const ref = p.generation?.inputPeakKwp ?? p.refKwp;
-  const b: BatteryInputs = {
-    unitKwh: p.batteryUnitKwh, systemVoltage: p.batterySystemVoltage, dodPct: p.batteryDodPct, invEffPct: p.batteryInvEffPct,
-    marginPct: p.batteryMarginPct, autonomyDays: p.batteryAutonomyDays, cRate: p.batteryCRate, startSocPct: p.batteryStartSocPct, applyCRate: !!p.batteryCRateCheck
-  };
-  const m = useMemo(() => (load && day ? hourlyMatch(load, day.kw, ref, p.trialKwp) : null), [load, day, ref, p.trialKwp]);
+  const d = useMemo(() => currentDesign(p, day), [p, day]);
   if (!day) return <div className="card"><div className="empty"><p>Generation is needed first.</p><button className="pri" onClick={() => go(1)}>Go to site and generation</button></div></div>;
-  if (!load || !m || m.totals.load <= 0) return <div className="card"><div className="empty"><p>The load in use is empty.</p><button className="pri" onClick={() => go(2)}>Go to load</button></div></div>;
-
-  const s = sizeBattery(m.totals.deficit, b);
-  const peakHourly = loadStats(load).peakKw;
-  const cr = p.batteryCRateCheck ? unitsWithCRate(m.deficit, m.surplus, peakHourly, b) : null;
-  const rec = cr ? cr.units : s.units;
-  const units = p.batteryUnitsChosen != null && p.batteryUnitsChosen >= 0 ? p.batteryUnitsChosen : rec;
+  if (!d) return <div className="card"><div className="empty"><p>The load in use is empty.</p><button className="pri" onClick={() => go(2)}>Go to load</button></div></div>;
+  const { load, m, ref, b, s, cr, rec, units, battery, inverter, invCount, chargeKw, chargeable, maxUnits, vOk } = d;
   const bank = units * b.unitKwh;
   const walk = steadyStateWalk(m.deficit, m.surplus, bank, b);
   const refill = refillCheck(m.deficit, m.surplus, b);
@@ -62,7 +53,7 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
         {cr && (
           <div className={cr.units > cr.energy ? 'check warn' : 'check ok'}>
             <b>{cr.units > cr.energy ? `The C-rate raises the recommendation from ${cr.energy} to ${cr.units} units` : `The C-rate (${b.cRate} C) does not change the recommendation`}</b>
-            <p>For energy: <b>{cr.energy}</b> units. To supply the {fmt(peakHourly)} kW peak at {b.cRate} C: <b>{cr.discharge}</b> units. To recharge fast enough to meet the whole day: <b>{cr.charging ?? 'not reachable by adding units'}</b>{cr.charging == null ? '' : ' units'}.</p>
+            <p>For energy: <b>{cr.energy}</b> units. To supply the {fmt(d.peakKw)} kW peak at {fmt(b.cRate)} C: <b>{cr.discharge}</b> units. To recharge fast enough to meet the whole day: <b>{cr.charging ?? 'not reachable by adding units'}</b>{cr.charging == null ? '' : ' units'}.</p>
           </div>
         )}
         <div className="kpis">
@@ -93,6 +84,13 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
 
         <div className="card">
           <div className="ch-h"><h3>Checks</h3><span className="hint">Flagged for you to decide; nothing is changed automatically</span></div>
+          {inverter && !vOk && <div className="check fail"><b>Battery voltage does not suit the inverter</b><p>The bank is {fmt(d.batteryV, 1)} V; the {inverter.brand} {inverter.model} takes {inverter.batteryVmin}–{inverter.batteryVmax} V. Choose another battery or inverter. <button className="link" onClick={() => go(5)}>Inverter step</button></p></div>}
+          {inverter && maxUnits != null && units > maxUnits && <div className="check fail"><b>{d.limitedBy === 'inverter' ? `${invCount > 1 ? `${invCount} inverters` : 'The inverter'} cannot charge ${units} units` : `The solar surplus cannot refill ${units} units`}</b><p>{invCount} × {inverter.brand} {inverter.model} charge at most {fmt(chargeKw!)} kW ({inverter.maxChargeA} A{invCount > 1 ? ` × ${invCount}` : ''} at {fmt(d.batteryV, 1)} V). From this day's surplus that puts back <b>{fmt(chargeable!)} kWh</b>, enough to refill <b>{maxUnits}</b> unit{maxUnits === 1 ? '' : 's'} from the {100 - b.dodPct}% floor. Units above that are never fully charged.{d.limitedBy === 'array' ? ' The inverter is not the limit here: all the surplus is already going in, so another inverter would not help; more panels would.' : ''} {d.limitedBy === 'inverter' ? <button className="link" onClick={() => update({ inverterCount: invCount + 1 })}>Add an inverter in parallel ({invCount + 1})</button> : <button className="link" onClick={() => go(3)}>Change the array size</button>}{' '}<button className="link" onClick={() => update({ batteryUnitsChosen: maxUnits })}>Use {maxUnits} units</button></p></div>}
+          {inverter && maxUnits != null && units <= maxUnits && units > 0 && <div className="check ok"><b>The inverter can charge the bank</b><p>Up to {fmt(chargeKw!)} kW of charging; {fmt(chargeable!)} kWh a day from this surplus, enough for {maxUnits} units.</p></div>}
+          {inverter && chargeKw == null && <div className="check warn"><b>Charging limit unknown</b><p>The {inverter.brand} {inverter.model} datasheet in the library has no charge current, so charging is not limited by the inverter here.</p></div>}
+          {!inverter && <div className="check warn"><b>No inverter chosen yet</b><p>The charging limit is checked once an inverter is picked. <button className="link" onClick={() => go(5)}>Choose the inverter</button></p></div>}
+          {battery?.maxParallel != null && units > battery.maxParallel && <div className="check fail"><b>{units} units is more than the {battery.maxParallel} the maker allows in parallel</b><p>Choose a bigger battery model, or split the bank across inverters.</p></div>}
+          {battery && p.batteryDodPct > battery.maxDodPct && <div className="check fail"><b>Depth of discharge is above the maker's {battery.maxDodPct}%</b><p>You set {p.batteryDodPct}%. <button className="link" onClick={() => update({ batteryDodPct: battery.maxDodPct })}>Use {battery.maxDodPct}%</button></p></div>}
           {units < rec && <div className="check fail"><b>{units === 0 ? 'No battery installed' : `${units} units is below the recommended ${rec}`}</b><p>{units === 0 ? <>Every hour that solar does not cover goes unmet: <b>{fmt(walk.unmetKwh)} kWh</b> a day.</> : walk.unmetKwh > 1e-6 ? <><b>{fmt(walk.unmetKwh)} kWh</b> of load a day is not met.</> : <>The design day is still met, but with less reserve than recommended.</>} <button className="link" onClick={() => update({ batteryUnitsChosen: null })}>Go back to {rec} units</button></p></div>}
           <div className={refill.pass ? 'check ok' : 'check fail'}>
             <b>{refill.pass ? 'Solar can refill the battery each day' : `The array is too small to refill the battery`}</b>
@@ -140,9 +138,14 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
 
       <div className="card">
         <div className="card-h"><h2>Battery settings</h2><span className="hint">Saved with the project</span></div>
+        <label className="field wide"><span>Battery model</span>
+          <ModelPicker kind="battery" value={p.batteryModelId} generic="Generic battery (type the unit size and voltage)"
+            filter={inverter ? (x: any) => x.nominalV >= inverter.batteryVmin && x.nominalV <= inverter.batteryVmax : undefined}
+            onPick={id => update({ batteryModelId: id })} /></label>
+        {battery && <SpecTable kind="battery" m={battery} />}
         <div className="f4">
-          <Field label="Unit size" unit="kWh"><input type="number" step="0.01" min="0.1" value={p.batteryUnitKwh} onChange={num('batteryUnitKwh', 0.1)} /></Field>
-          <Field label="System voltage" unit="V"><input type="number" step="1" min="12" value={p.batterySystemVoltage} onChange={num('batterySystemVoltage', 12)} /></Field>
+          <Field label="Unit size" unit="kWh"><input type="number" step="0.01" min="0.1" value={battery ? battery.kwh : p.batteryUnitKwh} disabled={!!battery} onChange={num('batteryUnitKwh', 0.1)} /></Field>
+          <Field label="System voltage" unit="V"><input type="number" step="1" min="12" value={battery ? battery.nominalV : p.batterySystemVoltage} disabled={!!battery} onChange={num('batterySystemVoltage', 12)} /></Field>
           <Field label="Depth of discharge" unit="%"><input type="number" step="1" min="10" max="100" value={p.batteryDodPct} onChange={num('batteryDodPct', 10)} /></Field>
           <Field label="Inverter efficiency" unit="%"><input type="number" step="0.5" min="50" max="100" value={p.batteryInvEffPct} onChange={num('batteryInvEffPct', 50)} /></Field>
           <Field label="Margin (optional)"><select value={p.batteryMarginPct} onChange={e => update({ batteryMarginPct: +e.target.value })}>

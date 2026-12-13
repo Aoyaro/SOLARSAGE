@@ -31,6 +31,10 @@ export interface Project {
   batteryUnitsChosen?: number | null;
   /** optional C-rate checks: limits charging and checks discharge against peaks (off unless switched on) */
   batteryCRateCheck?: boolean;
+  /** equipment library picks (Amos, 13 Dec 2026); null = generic values typed in the settings */
+  batteryModelId?: string | null; inverterModelId?: string | null;
+  /** inverters in parallel; null = the recommended number */
+  inverterCount?: number | null;
   inverterMarginPct: number; inverterPhase: 'single' | 'three' | string; inverterPvRatio: number; inverterSurgeKw: number | null; inverterUnitKw: number | null;
   moduleManufacturer: string; moduleWatts: number | null;
   boqInverterId: string | null; boqInverterQty: number | null; boqBatteryId: string | null; boqBatteryQty: number | null;
