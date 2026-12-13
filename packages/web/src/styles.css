@@ -139,3 +139,9 @@ button.chip{min-height:34px;padding:4px 12px;border-radius:20px;font-size:13px;f
 .custom{margin-top:12px;border:1px dashed #f5a35c}
 .field.guessed .inp{background:#fff4d6;border-color:#f0b400}
 .tbl tr.cap td{color:var(--bad)}
+.sdiag{display:flex;flex-direction:column;gap:10px;margin:12px 0}
+.sinv{border:1px solid var(--line);border-radius:10px;padding:8px 10px}.sinv>span{font-size:12px;font-weight:700;color:var(--mut,#666)}
+.smppt{display:flex;flex-direction:column;gap:4px;margin-top:6px;padding:6px 8px;background:var(--bg);border-radius:8px}.smppt i{font-size:12px;font-style:normal;font-weight:600}
+.smppt.empty em{font-size:12px;color:var(--mut,#888)}
+.sstr{display:flex;align-items:center;gap:2px;flex-wrap:wrap}.sstr b{width:10px;height:16px;background:#1f4e8c;border-radius:2px;display:inline-block}.sstr em{margin-left:8px;font-size:12px;font-style:normal}
+button:disabled,button.pri:disabled{opacity:.45;cursor:not-allowed}

@@ -7,3 +7,4 @@ export * from './project';
 export * from './pvgis';
 export * from './logger';
 export * from './equipment';
+export * from './panels';
