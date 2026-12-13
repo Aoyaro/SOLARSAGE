@@ -1,4 +1,4 @@
-import { BATTERIES, INVERTERS, type BatteryModel, type InverterModel } from '@solarsage/engine';
+import { BATTERIES, INVERTERS, CHARGE_CONTROLLERS, type BatteryModel, type InverterModel } from '@solarsage/engine';
 
 /** Custom equipment the engineer typed in, kept on this device (shared by all projects). */
 const KEY = 'solarsage.customEquipment';
@@ -13,6 +13,7 @@ export function saveCustom(c: Custom) { try { localStorage.setItem(KEY, JSON.str
 export const allBatteries = (): BatteryModel[] => [...BATTERIES, ...loadCustom().batteries];
 export const allInverters = (): InverterModel[] => [...INVERTERS, ...loadCustom().inverters];
 export const findBattery = (id: string | null | undefined) => (id ? allBatteries().find(m => m.id === id) ?? null : null);
+export const findController = (id: string | null | undefined) => (id ? CHARGE_CONTROLLERS.find(m => m.id === id) ?? null : null);
 export const findInverter = (id: string | null | undefined) => (id ? allInverters().find(m => m.id === id) ?? null : null);
 
 /* Datasheet files (PDF or photo) are kept in IndexedDB: they are too big for localStorage. */

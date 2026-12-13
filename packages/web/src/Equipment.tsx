@@ -14,6 +14,8 @@ export function SpecTable({ kind, m }: { kind: Kind; m: BatteryModel | InverterM
       ['Cycle life', b.cycles ?? v(null)], ['Weight', v(b.weightKg, 'kg')], ['Type', `${b.chemistry}, ${b.bus === 'LV' ? 'low voltage (48 V class)' : 'high voltage'}`]];
   })() : (() => {
     const i = m as InverterModel;
+    if (i.kind === 'inverter-charger') return [['Type', `Inverter/charger, ${i.phase} phase; solar through MPPT charge controllers`], ['Rated output', v(i.ratedKw, 'kW')], ['Surge', i.surge ?? v(null)],
+      ['Battery voltage', `${i.batteryVmin}–${i.batteryVmax} V`], ['AC charger current', v(i.maxChargeA, 'A')], ['PV input', 'None: add charge controllers'], ['Units in parallel', v(i.maxParallel)]];
     return [['Type', `${i.kind === 'off-grid' ? 'OFF-GRID (not hybrid)' : 'Hybrid'}, ${i.phase} phase`], ['Rated output', v(i.ratedKw, 'kW')], ['Surge', i.surge ?? v(null)],
       ['Battery voltage', `${i.batteryVmin}–${i.batteryVmax} V`], ['Max charge current', v(i.maxChargeA, 'A')], ['Max discharge current', v(i.maxDischargeA, 'A')],
       ['Max PV input', v(i.maxPvKw, 'kWp')], ['Max DC voltage', v(i.maxDcV, 'V')], ['MPPT range', i.mpptMinV != null && i.mpptMaxV != null ? `${i.mpptMinV}–${i.mpptMaxV} V` : v(null)],

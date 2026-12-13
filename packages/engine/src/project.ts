@@ -35,6 +35,8 @@ export interface Project {
   batteryModelId?: string | null; inverterModelId?: string | null;
   /** inverters in parallel; null = the recommended number */
   inverterCount?: number | null;
+  /** MPPT charge controllers for inverter/chargers (Victron); null = recommended */
+  controllerModelId?: string | null; controllerCount?: number | null;
   /** step 7 (13 Dec 2026): panel pick, string layout (null = not chosen yet), design temperatures in °C */
   panelId?: string | null; stringSeries?: number | null; stringCount?: number | null; tColdC?: number; tCellHotC?: number;
   inverterMarginPct: number; inverterPhase: 'single' | 'three' | string; inverterPvRatio: number; inverterSurgeKw: number | null; inverterUnitKw: number | null;

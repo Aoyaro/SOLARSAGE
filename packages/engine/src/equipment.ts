@@ -1,3 +1,5 @@
+import { KE_BATTERIES, KE_INVERTERS } from './equipment-ke';
+export { CHARGE_CONTROLLERS } from './equipment-ke';
 /**
  * Equipment library: batteries and inverters with their datasheet values (Amos, 13 Dec 2026:
  * "the user selects a battery ... the software automatically displays its parameter specifications
@@ -29,7 +31,8 @@ export interface BatteryModel {
 
 export interface InverterModel {
   id: string; brand: string; model: string;
-  kind: 'hybrid' | 'off-grid';
+  /** 'inverter-charger' (Victron MultiPlus/Quattro): no PV input, solar comes through MPPT charge controllers */
+  kind: 'hybrid' | 'off-grid' | 'inverter-charger';
   phase: 'single' | 'three';
   /** continuous rated AC output, kW */
   ratedKw: number;
@@ -41,6 +44,8 @@ export interface InverterModel {
   maxPvKw: number | null;
   maxDcV: number | null; mpptMinV: number | null; mpptMaxV: number | null;
   mppts: number | null; maxImpptA: number | null; iscMpptA: number | null;
+  /** PV power limit per MPPT, kW, where the datasheet gives one */
+  maxPvKwPerMppt?: number | null;
   maxParallel: number | null;
   maxEffPct: number | null;
   sku?: string; source: Source; custom?: boolean; attachmentId?: string | null;
@@ -65,7 +70,8 @@ export const BATTERIES: BatteryModel[] = [
     source: { url: 'https://cdn.shopify.com/s/files/1/1776/7837/files/Spec-Sheet-LiTE-Home-52V-B-20_16.pdf' } },
   { id: 'fw-lite-home-30-24', brand: 'Freedom Won', model: 'LiTE Home 30/24 (52V)', chemistry: 'LiFePO4', nominalV: 52, kwh: 30, ah: null, maxDodPct: 90,
     maxChargeA: 600, maxDischargeA: 600, maxParallel: null, cycles: '>5500 at 80% DoD', weightKg: 254, bus: 'LV', sku: '10-FRE-0112',
-    source: { url: 'https://cdn.shopify.com/s/files/1/1776/7837/files/Spec-Sheet-LiTE-Home-52V-30_24.pdf' } }
+    source: { url: 'https://cdn.shopify.com/s/files/1/1776/7837/files/Spec-Sheet-LiTE-Home-52V-30_24.pdf' } },
+  ...KE_BATTERIES
 ];
 
 export const INVERTERS: InverterModel[] = [
@@ -122,7 +128,8 @@ export const INVERTERS: InverterModel[] = [
   { id: 'lv-offgrid-6k2', brand: 'Livoltek', model: 'Off-grid 6.2 kW 48 V high frequency', kind: 'off-grid', phase: 'single', ratedKw: 6.2, surge: null,
     batteryVmin: 40, batteryVmax: 60, maxChargeA: null, maxDischargeA: null, maxPvKw: null, maxDcV: null, mpptMinV: null, mpptMaxV: null, mppts: null, maxImpptA: null, iscMpptA: null,
     maxParallel: null, maxEffPct: null, sku: '6001014740', incomplete: true,
-    source: { url: '', note: 'OFF-GRID, not hybrid. Datasheet not found yet; 48 V from the Livoltek pricelist. Please send the datasheet.' } }
+    source: { url: '', note: 'OFF-GRID, not hybrid. Datasheet not found yet; 48 V from the Livoltek pricelist. Please send the datasheet.' } },
+  ...KE_INVERTERS
 ];
 
 /** Battery voltage fits the inverter's battery window. */
@@ -164,6 +171,39 @@ export function invertersNeeded(continuousKw: number, inv: Pick<InverterModel, '
 export function recommendInverter(continuousKw: number, list: InverterModel[], phase: string, batteryV: number | null) {
   const ok = list.filter(m => (phase === 'any' || m.phase === phase) && (batteryV == null || voltageMatch({ nominalV: batteryV }, m)));
   const scored = ok.map(m => ({ m, ...invertersNeeded(continuousKw, m) })).filter(x => x.withinParallel);
-  scored.sort((a, b) => a.count - b.count || a.count * a.m.ratedKw - b.count * b.m.ratedKw || (a.m.incomplete ? 1 : 0) - (b.m.incomplete ? 1 : 0));
+  const chg = (m: InverterModel) => (m.kind === 'inverter-charger' ? 1 : 0);
+  scored.sort((a, b) => a.count - b.count || chg(a.m) - chg(b.m) || a.count * a.m.ratedKw - b.count * b.m.ratedKw || (a.m.incomplete ? 1 : 0) - (b.m.incomplete ? 1 : 0));
   return scored[0] ?? null;
+}
+
+/** MPPT solar charge controller (DC-coupled to the battery), used with inverter/chargers such as Victron. */
+export interface ChargeControllerModel {
+  id: string; brand: string; model: string;
+  /** absolute maximum PV open-circuit voltage, V */
+  maxPvV: number;
+  /** highest working PV voltage, V */
+  mpptMaxV: number;
+  /** lowest working PV voltage: a fixed value, or this many volts above the battery */
+  mpptMinV?: number; mpptMinAboveBatteryV: number | null;
+  trackers: number; maxImpptA: number | null; iscA: number | null;
+  /** PV power limit per tracker, W */
+  pvWPerTracker?: number;
+  /** battery charge current, A */
+  chargeA: number;
+  /** PV power per controller at a 48 V battery, W */
+  pvW48: number;
+  /** true: the PV power is a hard limit; false: a nominal figure the array may exceed (the controller limits its output) */
+  pvLimitHard: boolean;
+  source: Source; custom?: boolean;
+}
+
+/** The controllers seen as one PV input, so the string checks treat them like an inverter's MPPTs. */
+export function controllerAsPvInput(c: ChargeControllerModel, batteryV: number): InverterModel {
+  return { id: c.id, brand: c.brand, model: c.model, kind: 'hybrid', phase: 'single', ratedKw: 0, surge: null, batteryVmin: 0, batteryVmax: 1000,
+    maxChargeA: c.chargeA, maxDischargeA: null, maxPvKw: c.pvW48 / 1000, maxDcV: c.maxPvV,
+    mpptMinV: c.mpptMinV ?? batteryV + (c.mpptMinAboveBatteryV ?? 0), mpptMaxV: c.mpptMaxV, mppts: c.trackers, maxImpptA: c.maxImpptA, iscMpptA: c.iscA, maxPvKwPerMppt: c.pvWPerTracker != null ? c.pvWPerTracker / 1000 : null,
+    maxParallel: null, maxEffPct: null, source: c.source };
+}
+export function controllersNeeded(arrayKwp: number, c: ChargeControllerModel) {
+  return Math.max(1, Math.ceil(arrayKwp * 1000 / c.pvW48 - 1e-9));
 }

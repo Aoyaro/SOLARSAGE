@@ -1,9 +1,9 @@
 import {
   hourlyMatch, projectLoad, scheduleToHourly, sizeBattery, unitsWithCRate, loadStats, sizeInverter, recommendInverter, invertersNeeded,
-  inverterChargeKw, dailyChargeableKwh, maxUnitsChargeable, voltageMatch,
+  inverterChargeKw, dailyChargeableKwh, maxUnitsChargeable, voltageMatch, CHARGE_CONTROLLERS, controllersNeeded, controllerAsPvInput,
   type Project, type BatteryInputs
 } from '@solarsage/engine';
-import { allInverters, findBattery, findInverter } from './equipmentStore';
+import { allInverters, findBattery, findInverter, findController } from './equipmentStore';
 
 /**
  * The design as it stands, shared by the battery and inverter steps so both show the same numbers.
@@ -30,7 +30,17 @@ export function currentDesign(p: Project, day: { kw: number[] } | null) {
   const inverter = findInverter(p.inverterModelId) ?? recInv?.m ?? null;
   const invNeeded = inverter ? invertersNeeded(inv.continuousKw, inverter) : null;
   const invCount = p.inverterCount != null && p.inverterCount > 0 ? p.inverterCount : invNeeded?.count ?? 1;
-  const chargeKw = inverter ? inverterChargeKw(inverter, invCount, batteryV) : null;
+  // Victron-style inverter/chargers take solar through MPPT charge controllers: they set the charging power and the PV input
+  const isCharger = inverter?.kind === 'inverter-charger';
+  const ctrlRec = isCharger ? [...CHARGE_CONTROLLERS].map(c => ({ c, n: controllersNeeded(p.trialKwp, c) })).sort((a, b) => a.n - b.n || a.n * a.c.pvW48 - b.n * b.c.pvW48)[0] : null;
+  const controller = isCharger ? findController(p.controllerModelId) ?? ctrlRec!.c : null;
+  const ctrlNeeded = controller ? controllersNeeded(p.trialKwp, controller) : null;
+  const ctrlCount = controller ? (p.controllerCount != null && p.controllerCount > 0 ? p.controllerCount : ctrlNeeded!) : 0;
+  const chargeKw = controller ? (controller.chargeA * ctrlCount * batteryV) / 1000 : inverter ? inverterChargeKw(inverter, invCount, batteryV) : null;
+  /** what the panels are strung into: the inverter's MPPTs, or the charge controllers */
+  const pvInput = controller ? controllerAsPvInput(controller, batteryV) : inverter;
+  const pvCount = controller ? ctrlCount : invCount;
+  const pvLimitSoft = controller ? !controller.pvLimitHard : false;
 
   const cRate = battery && p.batteryCRateCheck && battery.maxChargeA != null ? (battery.maxChargeA * battery.nominalV / 1000) / battery.kwh : p.batteryCRate;
   const b: BatteryInputs = {
@@ -50,6 +60,6 @@ export function currentDesign(p: Project, day: { kw: number[] } | null) {
   const limitedBy: 'inverter' | 'array' = chargeable != null && chargeable < storable - 1e-6 ? 'inverter' : 'array';
   const vOk = inverter ? voltageMatch({ nominalV: batteryV }, inverter) : true;
 
-  return { load, m, ref, peakKw, battery, unitKwh, batteryV, b, s, cr, rec, units, inv, recInv, inverter, invNeeded, invCount, chargeKw, chargeable, maxUnits, vOk, cRate, storable, limitedBy };
+  return { isCharger, controller, ctrlRec, ctrlNeeded, ctrlCount, pvInput, pvCount, pvLimitSoft, load, m, ref, peakKw, battery, unitKwh, batteryV, b, s, cr, rec, units, inv, recInv, inverter, invNeeded, invCount, chargeKw, chargeable, maxUnits, vOk, cRate, storable, limitedBy };
 }
 export type Design = NonNullable<ReturnType<typeof currentDesign>>;

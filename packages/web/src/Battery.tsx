@@ -33,7 +33,7 @@ export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Pa
   return (
     <section className="load">
       <div className="card">
-        <div className="card-h"><h2>Battery <small>Sized from the energy drawn on the design day</small></h2><span className="tag">Step 5</span></div>
+        <div className="card-h"><h2>Battery <small>Sized from the energy drawn on the design day</small></h2><span className="tag">Step 6</span></div>
         <p className="hint">Design day: <b>{day.label}</b> at {p.trialKwp} kWp. Energy drawn from the battery: <b>{fmt(m.totals.deficit)} kWh</b>. <button className="link" onClick={() => go(3)}>Change in hourly match</button></p>
 
         <OwnerOnly>

@@ -17,17 +17,18 @@ export function panelBlockers(p: Project, day: { kw: number[] } | null) {
   const d = currentDesign(p, day);
   if (!d) return { d: null, blockers: ['Load and generation are needed first.'] } as const;
   const panel = panelFor(p);
-  const inv = d.inverter;
+  const inv = d.pvInput;
   const S = p.stringSeries ?? null, T = p.stringCount ?? null;
   const tColdC = p.tColdC ?? 5, tCellHotC = p.tCellHotC ?? 70;
   const fromMatch = moduleCount(p.trialKwp, panel.watts);
   const layoutKwp = S && T ? (S * T * panel.watts) / 1000 : null;
   const stale = layoutKwp != null && Math.abs(layoutKwp - p.trialKwp) > 1e-6;
-  const sc = inv && S && T ? stringChecks({ panel, inverter: inv, inverterCount: d.invCount, series: S, strings: T, tColdC, tCellHotC }) : null;
+  const sc = inv && S && T ? stringChecks({ panel, inverter: inv, inverterCount: d.pvCount, series: S, strings: T, tColdC, tCellHotC }) : null;
+  if (sc && d.pvLimitSoft) sc.checks.forEach(c => { if (c.key === 'kwp' && c.level === 'fail') c.level = 'warn'; });
   const refill = refillCheck(d.m.deficit, d.m.surplus, d.b);
-  const totalKw = inv ? inv.ratedKw * d.invCount : 0;
+  const totalKw = d.inverter ? d.inverter.ratedKw * d.invCount : 0;
   const blockers: string[] = [];
-  if (!inv) blockers.push('No inverter chosen that suits this design.');
+  if (!d.inverter) blockers.push('No inverter chosen that suits this design.');
   else {
     if (totalKw < d.inv.continuousKw - 1e-9) blockers.push('The inverter is too small for the continuous rating.');
     if (!d.vOk) blockers.push('The battery voltage does not suit the inverter.');
@@ -45,7 +46,7 @@ export function PanelStep({ p, update, day, go }: { p: Project; update: (x: Part
   if (!day) return <div className="card"><div className="empty"><p>Generation is needed first.</p><button className="pri" onClick={() => go(1)}>Go to site and generation</button></div></div>;
   if (!r.d) return <div className="card"><div className="empty"><p>The load in use is empty.</p><button className="pri" onClick={() => go(2)}>Go to load</button></div></div>;
   const { d, panel, inv, S, T, tColdC, tCellHotC, fromMatch, layoutKwp, stale, sc, refill, blockers } = r;
-  const sug = inv ? suggestLayout(fromMatch.modules, panel, inv, d.invCount, tColdC, tCellHotC) : null;
+  const sug = inv ? suggestLayout(fromMatch.modules, panel, inv, d.pvCount, tColdC, tCellHotC) : null;
   const range = inv ? seriesRange(panel, inv, tColdC, tCellHotC) : null;
   const perMpptMax = inv ? maxStringsPerMppt(panel, inv, tCellHotC) : null;
   const setLayout = (s: number, t: number, pnl = panel) => update({ stringSeries: s, stringCount: t, trialKwp: Math.round(s * t * pnl.watts) / 1000 });
@@ -66,7 +67,7 @@ export function PanelStep({ p, update, day, go }: { p: Project; update: (x: Part
           <Kpi value={fmt(kwp)} unit="kWp" label={S && T && !stale ? 'Array from the string layout' : 'Array from hourly match'} />
           <Kpi accent value={String(modules)} unit="panels" label={`${panel.brand} ${panel.model}`} />
           <Kpi value={S && T ? `${T} × ${S}` : '—'} label={S && T ? `strings × panels in series` : 'String layout not chosen'} />
-          <Kpi value={inv ? `${d.invCount} × ${inv.mppts ?? '?'}` : '—'} label={inv ? `MPPT inputs (${inv.brand} ${inv.model})` : 'No inverter'} />
+          <Kpi value={inv ? `${d.pvCount} × ${inv.mppts ?? '?'}` : '—'} label={inv ? `MPPT inputs (${d.controller ? `${d.pvCount} × ` : ''}${inv.brand} ${inv.model})` : 'No inverter'} />
         </div>
         <p className="hint">Hourly match array: <b>{fmt(p.trialKwp)} kWp</b> = {fromMatch.modules} × {panel.watts} W panels{fromMatch.installedKwp !== p.trialKwp ? ` (${fmt(fromMatch.installedKwp)} kWp installed)` : ''}. <button className="link" onClick={() => go(3)}>Change in hourly match</button></p>
       </div>
@@ -107,7 +108,7 @@ export function PanelStep({ p, update, day, go }: { p: Project; update: (x: Part
               <p>{sug.modules !== fromMatch.modules ? `Hourly match asks for ${fromMatch.modules} panels; this layout ${sug.modules > fromMatch.modules ? 'adds' : 'drops'} ${Math.abs(sug.modules - fromMatch.modules)} and sets the array to ${fmt(sug.modules * panel.watts / 1000)} kWp. ` : 'Same panel count as hourly match. '}
                 <button className="sm" onClick={() => setLayout(sug.series, sug.strings)}>Use this layout</button></p></div>}
             {!sug && range && <div className="check fail"><b>No layout fits this panel and inverter</b><p>The voltage window or current per MPPT cannot be met. Choose another panel or inverter.</p></div>}
-            {S && T && sc && <StringDiagram invCount={d.invCount} mppts={inv.mppts ?? 1} strings={T} series={S} />}
+            {S && T && sc && <StringDiagram label={d.controller ? 'Charge controller' : 'Inverter'} invCount={d.pvCount} mppts={inv.mppts ?? 1} strings={T} series={S} />}
             <OwnerOnly>{S && T && sc && <p className="hint">Voc cold = {panel.voc} × (1 {panel.tcVocPct < 0 ? '−' : '+'} {Math.abs(panel.tcVocPct) / 100} × ({tColdC} − 25)) × {S} = <b>{fmt(sc.vocCold, 1)} V</b>. Vmp hot = {panel.vmp} × (1 − {Math.abs(panel.tcPmaxPct) / 100} × ({tCellHotC} − 25)) × {S} = <b>{fmt(sc.vmpHot, 1)} V</b> (Pmax coefficient used for Vmp). Isc hot = {panel.isc} × (1 + {panel.tcIscPct / 100} × ({tCellHotC} − 25)) = {fmt(sc.iscHot)} A per string; {sc.perMppt} per MPPT.</p>}</OwnerOnly>
           </>}
         </div>
@@ -119,7 +120,7 @@ export function PanelStep({ p, update, day, go }: { p: Project; update: (x: Part
           <p>{c.value != null ? `${fmt(c.value, c.unit === 'V' ? 0 : c.unit === 'A' ? 1 : 2)} ${c.unit}` : ''} {c.limit != null ? `${c.level === 'ok' ? 'within' : 'against'} ${c.key === 'vmp-hot' ? 'the minimum of' : 'the limit of'} ${c.limit} ${c.unit}` : '— limit not on the inverter datasheet, not checked'}.
             {c.key === 'vmp-cold' && c.level === 'warn' ? ' The inverter tracks below its best point on cold mornings; not unsafe.' : ''}
             {c.key === 'imp' && c.level === 'warn' ? ' The inverter limits the current, so some power is lost at midday.' : ''}
-            {c.key === 'kwp' && c.level === 'fail' ? <> <button className="link" onClick={() => go(4)}>Change the inverter</button></> : ''}</p></div>)}
+            {c.key === 'kwp' && c.level === 'warn' ? ' Allowed for this controller: it limits its own output, so some midday power is lost.' : ''}{c.key === 'kwp' && c.level === 'fail' ? <> <button className="link" onClick={() => go(4)}>Change the inverter</button></> : ''}</p></div>)}
           {sc.fusesNeeded && <div className="check warn"><b>String fuses needed</b><p>{sc.perMppt} strings share an MPPT, so a faulted string can see more than the {panel.fuseA} A fuse rating. Fit a fuse in each string.</p></div>}
           <div className={refill.pass ? 'check ok' : 'check fail'}><b>{refill.pass ? 'This array can refill the battery each day' : 'This array cannot refill the battery each day'}</b>
             <p>Puts back {fmt(refill.storableKwh)} kWh; the battery gives out {fmt(refill.drawnKwh)} kWh.{!refill.pass && <> <button className="link" onClick={() => go(3)}>Change the array in hourly match</button></>}</p></div>
@@ -134,10 +135,12 @@ export function PanelStep({ p, update, day, go }: { p: Project; update: (x: Part
   );
 }
 
-function StringDiagram({ invCount, mppts, strings, series }: { invCount: number; mppts: number; strings: number; series: number }) {
+function StringDiagram({ label, invCount, mppts, strings, series }: { label: string; invCount: number; mppts: number; strings: number; series: number }) {
   const total = invCount * mppts;
-  const per = Array.from({ length: total }, (_, i) => Math.floor(strings / total) + (i < strings % total ? 1 : 0));
-  return <div className="sdiag">{Array.from({ length: invCount }, (_, k) => <div key={k} className="sinv"><span>Inverter {k + 1}</span>
+  // spread the strings round the units first, then round each unit's MPPTs
+  const per = new Array(total).fill(0);
+  for (let k = 0; k < strings; k++) per[(k % invCount) * mppts + (Math.floor(k / invCount) % mppts)]++;
+  return <div className="sdiag">{Array.from({ length: invCount }, (_, k) => <div key={k} className="sinv"><span>{label} {k + 1}</span>
     {Array.from({ length: mppts }, (_, j) => { const n = per[k * mppts + j]; return <div key={j} className={n ? 'smppt' : 'smppt empty'}><i>MPPT {j + 1}</i>
       {n ? Array.from({ length: n }, (_, s) => <div key={s} className="sstr">{Array.from({ length: Math.min(series, 30) }, (_, m) => <b key={m} />)}<em>{series} in series</em></div>) : <em>unused</em>}</div>; })}</div>)}</div>;
 }

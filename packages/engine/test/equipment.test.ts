@@ -1,10 +1,22 @@
 import { describe, it, expect } from 'vitest';
-import { BATTERIES, INVERTERS, voltageMatch, inverterChargeKw, dailyChargeableKwh, maxUnitsChargeable, invertersNeeded, recommendInverter, sizeInverter } from '../src';
+import { BATTERIES, INVERTERS, CHARGE_CONTROLLERS, controllersNeeded, controllerAsPvInput, voltageMatch, inverterChargeKw, dailyChargeableKwh, maxUnitsChargeable, invertersNeeded, recommendInverter, sizeInverter } from '../src';
 
 const inv = (id: string) => INVERTERS.find(m => m.id === id)!;
 const bat = (id: string) => BATTERIES.find(m => m.id === id)!;
 
 describe('equipment library', () => {
+  it('every battery and inverter has the fields the sizing needs', () => {
+    for (const b of BATTERIES) { expect(b.kwh, b.id).toBeGreaterThan(0); expect(b.maxDodPct, b.id).toBeGreaterThan(0); }
+    for (const i of INVERTERS) { expect(i.ratedKw, i.id).toBeGreaterThan(0); expect(i.batteryVmax, i.id).toBeGreaterThan(i.batteryVmin); }
+    expect(INVERTERS.filter(i => i.kind === 'inverter-charger').every(i => i.brand === 'Victron')).toBe(true);
+  });
+  it('Victron controllers: count for the array; PV window above the battery', () => {
+    const c = CHARGE_CONTROLLERS.find(x => x.id === 'vic-smartsolar-250-100')!;
+    expect(controllersNeeded(18.6, c)).toBe(4); // 18 600 / 5 800 = 3.2
+    const pv = controllerAsPvInput(c, 51.2);
+    expect(pv.mpptMinV).toBeCloseTo(56.2, 6);
+    expect(pv.maxDcV).toBe(250);
+  });
   it('ids are unique and every complete model has a source link', () => {
     const ids = [...BATTERIES, ...INVERTERS].map(m => m.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -33,6 +45,7 @@ describe('equipment library', () => {
     expect(invertersNeeded(30, inv('ss-8k-sg01lp1'))).toEqual({ count: 4, withinParallel: false });
     const r = recommendInverter(c, INVERTERS, 'single', 51.2)!;
     expect(r.count).toBe(1);
-    expect(r.m.ratedKw).toBe(8);
+    expect(r.m.ratedKw).toBe(7.6); // Deye SUN-7.6K-SG01LP1: smallest single-phase model that covers 6.885 kW
+    expect(r.m.kind).toBe('hybrid');
   });
 });

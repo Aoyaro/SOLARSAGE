@@ -119,6 +119,7 @@ export function suggestLayout(modules: number, p: PanelModel, inv: InverterModel
   for (let s = r.max; s >= r.min; s--) {
     const t = Math.max(1, Math.round(modules / s));
     if (perMppt != null && Math.ceil(t / mppts) > perMppt) continue;
+    if (inv.maxPvKwPerMppt != null && Math.ceil(t / mppts) * s * p.watts > inv.maxPvKwPerMppt * 1000 + 1e-6) continue;
     const diff = Math.abs(t * s - modules);
     if (!best || diff < best.diff) best = { series: s, strings: t, modules: t * s, diff };
   }
@@ -140,7 +141,8 @@ export function stringChecks(x: StringInputs) {
   add('vmp-cold', 'Working voltage on the coldest morning', e.vmpCold, inv.mpptMaxV, (v, l) => v <= l, 'warn', 'V');
   add('isc', 'Short-circuit current per MPPT', e.iscHot * perMppt, inv.iscMpptA, (v, l) => v <= l, 'fail', 'A');
   add('imp', 'Working current per MPPT', p.imp * perMppt, inv.maxImpptA, (v, l) => v <= l, 'warn', 'A');
-  add('kwp', 'Array size vs the inverters\' PV input', kwp, inv.maxPvKw != null ? inv.maxPvKw * n : null, (v, l) => v <= l + 1e-9, 'fail', 'kWp');
+  if (inv.maxPvKwPerMppt != null) add('kw-mppt', 'PV power per MPPT', (perMppt * series * p.watts) / 1000, inv.maxPvKwPerMppt, (v, l) => v <= l + 1e-9, 'fail', 'kWp');
+  add('kwp', 'Array size vs the PV input', kwp, inv.maxPvKw != null ? inv.maxPvKw * n : null, (v, l) => v <= l + 1e-9, 'fail', 'kWp');
   /** three or more strings in parallel can push more than the fuse rating back into one string */
   const fusesNeeded = p.fuseA != null && perMppt >= 3 && (perMppt - 1) * e.iscHot > p.fuseA;
   return { ...e, mppts, perMppt, kwp, modules: series * strings, checks: c, fusesNeeded, uneven: strings % mppts !== 0 };

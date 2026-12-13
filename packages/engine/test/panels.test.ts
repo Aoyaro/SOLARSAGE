@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PANELS, INVERTERS, stringElectrical, seriesRange, maxStringsPerMppt, suggestLayout, stringChecks, moduleCount } from '../src';
+import { PANELS, INVERTERS, CHARGE_CONTROLLERS, controllerAsPvInput, stringElectrical, seriesRange, maxStringsPerMppt, suggestLayout, stringChecks, moduleCount } from '../src';
 
 const pan = (id: string) => PANELS.find(p => p.id === id)!;
 const inv = (id: string) => INVERTERS.find(m => m.id === id)!;
@@ -42,5 +42,12 @@ describe('panel library and stringing', () => {
   it('too many in series fails the cold Voc check', () => {
     const c = stringChecks({ panel: pan('jinko-66hl4m-bdv-620'), inverter: inv('lv-hyper-5000'), inverterCount: 1, series: 12, strings: 1, tColdC: 5, tCellHotC: 70 });
     expect(c.checks.find(k => k.key === 'voc-inv')!.level).toBe('fail'); // 618 V > 600 V
+  });
+  it('Victron RS 450/200: 4 kW per tracker limits the string length', () => {
+    const pv = controllerAsPvInput(CHARGE_CONTROLLERS.find(c => c.id === 'vic-smartsolar-rs-450-200')!, 51.2);
+    const L = suggestLayout(32, pan('jinko-66hl4m-bdv-620'), pv, 2, 5, 70)!;
+    expect(L.series * 620).toBeLessThanOrEqual(4000);
+    const c = stringChecks({ panel: pan('jinko-66hl4m-bdv-620'), inverter: pv, inverterCount: 2, series: 8, strings: 4, tColdC: 5, tCellHotC: 70 });
+    expect(c.checks.find(k => k.key === 'kw-mppt')!.level).toBe('fail'); // 8 × 620 = 4.96 kW > 4 kW
   });
 });
