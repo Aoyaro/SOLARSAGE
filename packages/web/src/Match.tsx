@@ -23,6 +23,12 @@ export function MatchStep({ p, update, g, day, go }: {
     const step = niceStep(top / 40);
     return { top: Math.ceil(top / step) * step, step };
   }, [p.trialKwp, matchKwp]);
+  // Slider range depends only on the load, never on the slider's own value (that fed back and ran away).
+  const range = useMemo(() => {
+    const top = Math.max(3 * matchKwp, 10);
+    const step = niceStep(top / 40);
+    return { top: Math.ceil(top / step) * step, step: step / 2 };
+  }, [matchKwp]);
   const sens = useMemo(() => {
     if (!load || !day) return null;
     const ks = Array.from({ length: Math.round(maxKwp.top / maxKwp.step) + 1 }, (_, i) => +(i * maxKwp.step).toFixed(3));
@@ -39,7 +45,6 @@ export function MatchStep({ p, update, g, day, go }: {
   if (!day || !g) return <div className="card"><div className="empty"><p>Generation is needed first.</p><button className="pri" onClick={() => go(1)}>Go to site and generation</button></div></div>;
   if (!load || total <= 0) return <div className="card"><div className="empty"><p>{err ?? `The load in use (${p.loadMode === 'schedule' ? 'appliance schedule' : p.loadMode === 'hourly' ? 'hourly values' : 'logger file'}) is empty.`}</p><button className="pri" onClick={() => go(2)}>Go to load</button></div></div>;
   const t = r!.totals;
-  const slider = Math.max(maxKwp.top, p.trialKwp);
 
   return (
     <section className="load">
@@ -50,7 +55,7 @@ export function MatchStep({ p, update, g, day, go }: {
           <label className="field"><span>Trial array size</span>
             <div className="inp"><input type="number" min="0" step="0.5" value={p.trialKwp} onChange={e => { const v = +e.target.value; if (v >= 0) update({ trialKwp: v }); }} /><em>kWp</em></div>
           </label>
-          <input type="range" aria-label="Trial array size" min="0" max={slider} step={maxKwp.step / 2} value={p.trialKwp} onChange={e => update({ trialKwp: +e.target.value })} />
+          <input type="range" aria-label="Trial array size" min="0" max={range.top} step={range.step} value={Math.min(p.trialKwp, range.top)} onChange={e => update({ trialKwp: +e.target.value })} />
           <div className="seg" role="group" aria-label="Design day">
             <button aria-pressed={p.designMonth == null && p.designDay === 'worst'} onClick={() => update({ designDay: 'worst', designMonth: null })}>Worst month</button>
             <button aria-pressed={p.designMonth == null && p.designDay === 'annual'} onClick={() => update({ designDay: 'annual', designMonth: null })}>Annual average</button>
