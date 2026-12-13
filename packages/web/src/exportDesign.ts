@@ -2,18 +2,13 @@ import { exportProjects, type Project } from '@solarsage/engine';
 import { panelBlockers } from './Panels';
 import { boqFrom } from './Boq';
 import { loadCustom } from './equipmentStore';
+import { saveText } from './native';
 
 const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function download(name: string, text: string, type: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type }));
-  a.download = name.replace(/[\\/:*?"<>|]/g, '-');
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
+const download = (name: string, text: string, type: string) => saveText(name, text, type);
 
 /** Project file: everything needed to reopen the design, plus your own equipment so the picks still resolve. */
 export function saveProjectFile(projects: Project[], name: string) {

@@ -36,10 +36,15 @@ export function summarise(j: any, bearing: number, fetchedAt: string) {
   };
 }
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': status === 200 ? 'public, s-maxage=604800' : 'no-store' } });
+/** The Android app (Capacitor) loads from https://localhost, so it needs CORS; browsers on our own site don't. */
+const APP_ORIGINS = new Set(['https://localhost', 'capacitor://localhost', 'http://localhost']);
+const jsonFor = (origin: string | null) => (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: {
+    'Content-Type': 'application/json', 'Cache-Control': status === 200 ? 'public, s-maxage=604800' : 'no-store', Vary: 'Origin',
+    ...(origin && APP_ORIGINS.has(origin) ? { 'Access-Control-Allow-Origin': origin } : {}) } });
 
 export async function GET(request: Request) {
+  const json = jsonFor(request.headers.get('origin'));
   const q = new URL(request.url).searchParams;
   const n = (k: string) => Number(q.get(k));
   const lat = n('lat'), lon = n('lon'), kwp = n('peakpower'), loss = n('loss'), angle = n('angle'), bearing = n('bearing');
