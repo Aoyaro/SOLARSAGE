@@ -9,55 +9,122 @@ const ANON = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)
 export const supabase = createClient(URL, ANON, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 export type { Session, User };
 
-export type Profile = { trial_ends_at: string; subscribed_until: string | null; is_owner: boolean };
-export type Access = { ok: boolean; kind: 'owner' | 'subscribed' | 'trial' | 'expired' | 'signed-out'; daysLeft: number; setupMissing?: boolean };
+export const ROLES = ['admin', 'technician', 'designer', 'sales', 'pm'] as const;
+export type Role = (typeof ROLES)[number];
+export const ROLE_NAMES: Record<Role, string> = { admin: 'Admin', technician: 'Technician', designer: 'Designer', sales: 'Sales / estimator', pm: 'Project manager' };
 
-export const TRIAL_DAYS = 7;
+export const STAGES = ['site_visit', 'design', 'proposal', 'won', 'lost', 'implementation', 'commissioned'] as const;
+export type Stage = (typeof STAGES)[number];
+export const STAGE_NAMES: Record<Stage, string> = { site_visit: 'Site visit', design: 'Design', proposal: 'Proposal and quote', won: 'Won', lost: 'Lost', implementation: 'Implementation', commissioned: 'Commissioned' };
 
-export async function getProfile(): Promise<{ profile: Profile | null; error?: string }> {
-  const { data, error } = await supabase.from('profiles').select('trial_ends_at, subscribed_until, is_owner').maybeSingle();
-  if (error) return { profile: null, error: error.message };
-  return { profile: data as Profile | null };
+/** Stage moves each role may make (admin may make all). Mirrors set_stage() in the SQL, which is what enforces it. */
+export const MOVES: { from: Stage; to: Stage; roles: Role[]; label: string; back?: boolean; needsNote?: boolean }[] = [
+  { from: 'site_visit', to: 'design', roles: ['technician', 'designer'], label: 'Submit for design' },
+  { from: 'design', to: 'site_visit', roles: ['designer'], label: 'Send back to technician', back: true, needsNote: true },
+  { from: 'design', to: 'proposal', roles: ['designer'], label: 'Design complete: send to sales' },
+  { from: 'proposal', to: 'design', roles: ['sales'], label: 'Send back to designer', back: true, needsNote: true },
+  { from: 'proposal', to: 'won', roles: ['sales'], label: 'Client accepted (won)' },
+  { from: 'proposal', to: 'lost', roles: ['sales'], label: 'Client declined (lost)', back: true },
+  { from: 'lost', to: 'proposal', roles: ['sales'], label: 'Reopen proposal' },
+  { from: 'won', to: 'implementation', roles: ['pm'], label: 'Start implementation' },
+  { from: 'implementation', to: 'commissioned', roles: ['pm'], label: 'Mark commissioned' },
+];
+
+/** Who may edit the design data at each stage (admin always). Mirrors can_edit() in the SQL. */
+export const EDITORS: Record<Stage, Role[]> = {
+  site_visit: ['technician', 'designer'], design: ['designer'], proposal: ['sales', 'designer'], won: ['pm', 'sales'],
+  implementation: ['pm'], lost: [], commissioned: [],
+};
+
+export const hasRole = (roles: string[], want: Role[]) => roles.includes('admin') || want.some(r => roles.includes(r));
+
+export type Company = { id: string; name: string; trial_ends_at: string; subscribed_until: string | null; roles: Role[] };
+export type Member = { user_id: string; email: string; roles: Role[] };
+export type Invite = { email: string; roles: Role[]; created_at: string };
+export type Event = { id: number; project_id: string; at: string; email: string | null; kind: 'stage' | 'comment'; stage_from: Stage | null; stage_to: Stage | null; body: string | null };
+export type Access = { ok: boolean; kind: 'owner' | 'subscribed' | 'trial' | 'expired' | 'signed-out' | 'no-company'; daysLeft: number };
+
+const must = <T,>(r: { data: T; error: { message: string } | null }): T => { if (r.error) throw new Error(r.error.message); return r.data; };
+
+export async function fetchOwner(): Promise<boolean> {
+  const r = await supabase.from('profiles').select('is_owner').maybeSingle();
+  return !!r.data?.is_owner;
 }
 
-/** What this account may do now. Without the profile row (setup SQL not run yet), the trial counts from sign-up. */
-export function accessFor(user: User | null, profile: Profile | null, now = Date.now()): Access {
+export async function myCompanies(uid: string): Promise<Company[]> {
+  await supabase.rpc('accept_invites'); // join any company that invited this email
+  const rows = must(await supabase.from('members').select('roles, companies(id, name, trial_ends_at, subscribed_until)').eq('user_id', uid)) as any[];
+  return rows.filter(r => r.companies).map(r => ({ ...r.companies, roles: r.roles }));
+}
+
+export async function createCompany(name: string): Promise<string> {
+  return must(await supabase.rpc('create_company', { company_name: name })) as string;
+}
+
+export async function team(cid: string): Promise<{ members: Member[]; invites: Invite[] }> {
+  const members = must(await supabase.from('members').select('user_id, email, roles').eq('company_id', cid).order('added_at')) as Member[];
+  const inv = await supabase.from('invites').select('email, roles, created_at').eq('company_id', cid).order('created_at');
+  return { members, invites: (inv.data ?? []) as Invite[] };
+}
+export async function invite(cid: string, email: string, roles: Role[]) {
+  must(await supabase.from('invites').upsert({ company_id: cid, email: email.trim().toLowerCase(), roles }, { onConflict: 'company_id,email' }));
+}
+export async function cancelInvite(cid: string, email: string) { must(await supabase.from('invites').delete().eq('company_id', cid).eq('email', email)); }
+export async function setRoles(cid: string, uid: string, roles: Role[]) { must(await supabase.from('members').update({ roles }).eq('company_id', cid).eq('user_id', uid)); }
+export async function removeMember(cid: string, uid: string) { must(await supabase.from('members').delete().eq('company_id', cid).eq('user_id', uid)); }
+
+/** What this account may do now in this company. */
+export function accessFor(user: User | null, company: Company | null, owner: boolean, now = Date.now()): Access {
   if (!user) return { ok: false, kind: 'signed-out', daysLeft: 0 };
-  if (profile?.is_owner) return { ok: true, kind: 'owner', daysLeft: Infinity };
-  const paid = profile?.subscribed_until ? Date.parse(profile.subscribed_until) : 0;
+  if (owner) return { ok: true, kind: 'owner', daysLeft: Infinity };
+  if (!company) return { ok: false, kind: 'no-company', daysLeft: 0 };
+  const paid = company.subscribed_until ? Date.parse(company.subscribed_until) : 0;
   if (paid > now) return { ok: true, kind: 'subscribed', daysLeft: Math.ceil((paid - now) / 864e5) };
-  const end = profile ? Date.parse(profile.trial_ends_at) : Date.parse(user.created_at) + TRIAL_DAYS * 864e5;
-  const daysLeft = Math.max(0, Math.ceil((end - now) / 864e5));
-  return { ok: end > now, kind: end > now ? 'trial' : 'expired', daysLeft, setupMissing: !profile };
+  const end = Date.parse(company.trial_ends_at);
+  return { ok: end > now, kind: end > now ? 'trial' : 'expired', daysLeft: Math.max(0, Math.ceil((end - now) / 864e5)) };
 }
 
-type Row = { id: string; name: string; data: Project; updated_at: string; deleted: boolean };
+export type Row = { id: string; name: string; stage: Stage; data: Project; updated_at: string; deleted: boolean };
 
-export async function pullProjects(): Promise<Row[]> {
-  const { data, error } = await supabase.from('projects').select('id, name, data, updated_at, deleted');
-  if (error) throw new Error(error.message);
-  return (data ?? []) as Row[];
+export async function pullProjects(cid: string): Promise<Row[]> {
+  return must(await supabase.from('projects').select('id, name, stage, data, updated_at, deleted').eq('company_id', cid)) as Row[];
 }
 
-export async function pushProjects(ps: Project[]) {
-  if (!ps.length) return;
-  const rows = ps.map(p => ({ id: String(p.id), name: p.name ?? '', data: p, updated_at: p.updatedAt ?? new Date().toISOString(), deleted: false }));
-  const { error } = await supabase.from('projects').upsert(rows, { onConflict: 'user_id,id' });
-  if (error) throw new Error(error.message);
+const strip = (p: Project) => { const { stage: _s, ...rest } = p as Project & { stage?: string }; return rest; };
+
+/** Save projects: new ones are inserted (they start at Site visit), existing ones updated. Stage is never sent. */
+export async function pushProjects(cid: string, ps: Project[], known: Set<string>) {
+  const { data: u } = await supabase.auth.getUser();
+  for (const p of ps) {
+    const id = String(p.id), row = { name: p.name ?? '', data: strip(p), updated_at: p.updatedAt ?? new Date().toISOString(), updated_by: u.user?.id };
+    if (known.has(id)) must(await supabase.from('projects').update(row).eq('company_id', cid).eq('id', id));
+    else { must(await supabase.from('projects').insert({ ...row, company_id: cid, id })); known.add(id); }
+  }
 }
 
-/** Cloud and this device together: for each project, the newer copy wins. */
+export async function setStage(cid: string, pid: string, to: Stage, note?: string) {
+  must(await supabase.rpc('set_stage', { c: cid, pid, to_stage: to, note: note ?? null }));
+}
+export async function history(cid: string, pid: string): Promise<Event[]> {
+  return must(await supabase.from('project_events').select('id, project_id, at, email, kind, stage_from, stage_to, body').eq('company_id', cid).eq('project_id', pid).order('at', { ascending: false })) as Event[];
+}
+export async function comment(cid: string, pid: string, body: string, email: string) {
+  must(await supabase.from('project_events').insert({ company_id: cid, project_id: pid, kind: 'comment', body, email }));
+}
+
+/** Cloud and this device together: for each project, the newer copy wins; the cloud's stage always wins. */
 export function mergeProjects(local: Project[], cloud: Row[]): { merged: Project[]; toPush: Project[] } {
   const t = (s?: string) => (s ? Date.parse(s) : 0);
   const byId = new Map(local.map(p => [String(p.id), p]));
   const toPush: Project[] = [];
   for (const r of cloud) {
-    if (r.deleted) continue;
+    if (r.deleted) { byId.delete(r.id); continue; }
     const l = byId.get(r.id);
-    if (!l || t(r.updated_at) > t(l.updatedAt)) byId.set(r.id, { ...r.data, id: l?.id ?? r.data.id ?? r.id });
+    const pick = !l || t(r.updated_at) > t(l.updatedAt) ? { ...r.data, id: r.id } : l;
+    byId.set(r.id, { ...pick, stage: r.stage } as Project);
   }
   const cloudIds = new Map(cloud.map(r => [r.id, r]));
-  for (const [id, p] of byId) { const c = cloudIds.get(id); if (!c || t(p.updatedAt) > t(c.updated_at)) toPush.push(p); }
+  for (const [id, p] of byId) { const c = cloudIds.get(id); if (!c ? true : !c.deleted && t(p.updatedAt) > t(c.updated_at)) toPush.push(p); }
   return { merged: [...byId.values()], toPush };
 }
 

@@ -14,10 +14,12 @@ import { BoqStep } from './Boq';
 import { saveProjectFile, downloadDesignCsv } from './exportDesign';
 import { loadCustom, saveCustom } from './equipmentStore';
 import { Field, Kpi } from './ui';
-import { supabase, getProfile, accessFor, pullProjects, pushProjects, mergeProjects, type Profile, type User } from './cloud';
+import { supabase, fetchOwner, myCompanies, accessFor, pullProjects, pushProjects, mergeProjects, hasRole, EDITORS, STAGE_NAMES, type Company, type Stage, type User } from './cloud';
+import { CompanySetup, TeamPage, Board, StageBar } from './Workflow';
 import { AccountPanel, AccountGate, accessLabel } from './Account';
 
 const STORE = 'solarsage.projects.v1';
+const COMPANY_KEY = 'solarsage.company';
 const STEPS = ['Site', 'Generation', 'Load', 'Hourly match', 'Inverter', 'Battery', 'Panels', 'Priced BoQ'];
 const MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -57,26 +59,34 @@ function genMatches(p: Project, g: Generation | null) {
 
 export default function App() {
   const [projects, setProjects] = useState<Project[]>(loadStore);
-  const [curId, setCurId] = useState<string | number>(() => projects[0].id!);
-  const p = projects.find(x => x.id === curId) ?? projects[0];
+  const [curId, setCurId] = useState<string | number>(() => projects[0]?.id ?? '');
+  const blank = useMemo(() => ({ ...newProject(''), id: '' }), []);
+  const p = projects.find(x => x.id === curId) ?? projects[0] ?? blank;
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [notes, setNotes] = useState<string[]>([]);
   const [step, setStep] = useState(() => ({ '#load': 2, '#match': 3, '#inverter': 4, '#battery': 5, '#panels': 6, '#boq': 7 } as Record<string, number>)[location.hash] ?? 1);
   const go = (i: number) => { setStep(i); history.replaceState(null, '', ['#site', '#site', '#load', '#match', '#inverter', '#battery', '#panels', '#boq'][i]); window.scrollTo({ top: 0 }); };
   const [nonce, setNonce] = useState(0);
   const [, tick] = useState(0);
+  const editRef = useRef(true);
   const fileRef = useRef<HTMLInputElement>(null), pvRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify(projects)); } catch { /* storage blocked */ } }, [projects]);
-
-  // Account: sign-in state, plan, and project sync with the cloud.
+  // Account: sign-in state, company, roles, and project sync with the cloud.
   const [user, setUser] = useState<User | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const [owner, setOwner] = useState(false);
+  const [companies, setCompanies] = useState<Company[] | null>(null);
+  const [companyId, setCompanyId] = useState<string | null>(() => { try { return localStorage.getItem(COMPANY_KEY); } catch { return null; } });
+  const company = companies?.find(c => c.id === companyId) ?? companies?.[0] ?? null;
   const [authReady, setAuthReady] = useState(false);
   const [showAccount, setShowAccount] = useState(false), [recovery, setRecovery] = useState(false);
+  const [view, setView] = useState<'design' | 'board' | 'team'>('design');
   const [sync, setSync] = useState('saved on this device only');
-  const projectsRef = useRef(projects); projectsRef.current = projects;
+  const [projKey, setProjKey] = useState(STORE);
+  const known = useRef<Set<string>>(new Set()); // project ids that exist in the cloud
   const synced = useRef<Map<string, string> | null>(null); // project id -> updatedAt last saved to the cloud
+  const projectsRef = useRef(projects); projectsRef.current = projects;
+
+  useEffect(() => { try { localStorage.setItem(projKey, JSON.stringify(projects)); } catch { /* storage blocked */ } }, [projects, projKey]);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setUser(data.session?.user ?? null); setAuthReady(true); });
     const { data } = supabase.auth.onAuthStateChange((ev, session) => {
@@ -86,47 +96,93 @@ export default function App() {
     return () => data.subscription.unsubscribe();
   }, []);
   const uid = user?.id;
-  useEffect(() => {
-    synced.current = null; setProfile(null);
-    if (!uid) { setSync('saved on this device only'); return; }
-    let live = true;
-    (async () => {
-      const pr = await getProfile(); if (live) setProfile(pr.profile);
-      setSync('syncing…');
-      try {
-        const cloud = await pullProjects(); if (!live) return;
-        const { merged, toPush } = mergeProjects(projectsRef.current, cloud);
-        setProjects(merged);
-        await pushProjects(toPush);
-        const map = new Map<string, string>(cloud.map(r => [r.id, r.updated_at]));
-        toPush.forEach(x => map.set(String(x.id), x.updatedAt));
-        synced.current = map; setSync('saved to your account');
-      } catch (e) { if (live) setSync(`not synced (${(e as Error).message})`); }
-    })();
-    return () => { live = false; };
+  const loadCompanies = useCallback(async () => {
+    if (!uid) return;
+    try { setCompanies(await myCompanies(uid)); } catch (e) { setCompanies([]); setNotes([`Could not load your company: ${(e as Error).message}`]); }
   }, [uid]);
   useEffect(() => {
-    if (!uid || !synced.current) return;
-    const dirty = projects.filter(x => synced.current!.get(String(x.id)) !== x.updatedAt);
-    if (!dirty.length) return;
+    setCompanies(null); setOwner(false);
+    if (!uid) return;
+    fetchOwner().then(setOwner).catch(() => setOwner(false));
+    loadCompanies();
+  }, [uid, loadCompanies]);
+  const cid = uid ? company?.id ?? null : null;
+  useEffect(() => { if (cid) try { localStorage.setItem(COMPANY_KEY, cid); } catch { /* blocked */ } }, [cid]);
+
+  // Switch the project list between this device's own projects and the company's.
+  useEffect(() => {
+    const key = cid ? `solarsage.projects.c.${cid}` : STORE;
+    let list: Project[] = [];
+    try { list = JSON.parse(localStorage.getItem(key) ?? '[]'); } catch { /* blocked */ }
+    if (cid && !list.length && company && hasRole(company.roles, ['technician', 'designer'])) {
+      // First time this company opens on this device: offer this device's projects to it once.
+      const seeded = localStorage.getItem(`${key}.seeded`);
+      if (!seeded) { list = loadStore().filter(x => x.name !== 'My first project' || !!x.generation).map(x => ({ ...x, stage: 'site_visit' })); localStorage.setItem(`${key}.seeded`, '1'); if (list.length) setNotes([`${list.length} project(s) from this device were added to ${company.name}.`]); }
+    }
+    if (!cid && !list.length) list = loadStore();
+    known.current = new Set(); synced.current = null;
+    setProjKey(key); setProjects(list);
+    if (list.length) setCurId(list[0].id!);
+    if (cid) setView('board'); else setView('design');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cid]);
+
+  const refresh = useCallback(async () => {
+    if (!cid) { setSync('saved on this device only'); return; }
+    setSync('syncing…');
+    try {
+      const cloud = await pullProjects(cid);
+      const { merged, toPush } = mergeProjects(projectsRef.current, cloud);
+      known.current = new Set(cloud.map(r => r.id));
+      setProjects(merged);
+      const map = new Map<string, string>(cloud.map(r => [r.id, r.data?.updatedAt ?? r.updated_at]));
+      const editable = toPush.filter(x => company && hasRole(company.roles, EDITORS[(x.stage ?? 'site_visit') as Stage]));
+      await pushProjects(cid, editable, known.current);
+      editable.forEach(x => map.set(String(x.id), x.updatedAt));
+      merged.forEach(x => { if (!map.has(String(x.id))) map.set(String(x.id), x.updatedAt); });
+      synced.current = map; setSync('saved to your company');
+    } catch (e) { setSync(navigator.onLine ? `not synced (${(e as Error).message})` : 'offline: saved on this device, will sync when you reconnect'); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cid, company?.roles.join()]);
+  useEffect(() => { if (projKey === (cid ? `solarsage.projects.c.${cid}` : STORE)) refresh(); }, [projKey, refresh, cid]);
+  useEffect(() => {
+    if (!cid) return;
+    const again = () => { if (document.visibilityState === 'visible') refresh(); };
+    const t = setInterval(again, 60_000);
+    document.addEventListener('visibilitychange', again); window.addEventListener('online', again);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', again); window.removeEventListener('online', again); };
+  }, [cid, refresh]);
+  const dirty = cid && synced.current && projKey === `solarsage.projects.c.${cid}` ? projects.filter(x => synced.current!.get(String(x.id)) !== x.updatedAt) : [];
+  useEffect(() => {
+    if (!cid || !synced.current || !dirty.length) return;
     const t = setTimeout(async () => {
-      try { await pushProjects(dirty); dirty.forEach(x => synced.current?.set(String(x.id), x.updatedAt)); setSync('saved to your account'); }
-      catch (e) { setSync(navigator.onLine ? `not synced (${(e as Error).message})` : 'offline: will sync when you reconnect'); }
-    }, 2000);
+      try { await pushProjects(cid, dirty, known.current); dirty.forEach(x => synced.current?.set(String(x.id), x.updatedAt)); setSync('saved to your company'); tick(x => x + 1); }
+      catch (e) { setSync(navigator.onLine ? `not synced (${(e as Error).message})` : 'offline: saved on this device, will sync when you reconnect'); }
+    }, 1500);
     return () => clearTimeout(t);
-  }, [projects, uid, nonce]);
-  const access = accessFor(user, profile);
+  }, [projects, cid, nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const access = accessFor(user, company, owner);
+  editRef.current = !cid || hasRole(company?.roles ?? [], EDITORS[(p.stage ?? 'site_visit') as Stage]);
   const locked = authReady && !access.ok;
+  const roles = company?.roles ?? [];
+  const pStage = (p.stage ?? 'site_visit') as Stage;
+  const canEdit = !cid || hasRole(roles, EDITORS[pStage]);
+  const fieldOnly = !!cid && !hasRole(roles, ['designer', 'sales', 'pm']); // technicians: site, generation and load only
+  const canStart = !cid || hasRole(roles, ['technician', 'designer']);
   useEffect(() => { if (status.kind !== 'loading') return; const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, [status.kind]);
 
-  const update = useCallback((patch: Partial<Project>) => setProjects(ps => ps.map(x => (x.id === curId ? { ...x, ...patch, updatedAt: new Date().toISOString() } : x))), [curId]);
+  const update = useCallback((patch: Partial<Project>) => {
+    if (!editRef.current) { setNotes(['View only: your role cannot change this project at its current stage.']); return; }
+    setProjects(ps => ps.map(x => (x.id === curId ? { ...x, ...patch, updatedAt: new Date().toISOString() } : x)));
+  }, [curId]);
 
   const req = { lat: p.lat, lon: p.lon, refKwp: pvgisKwp(p), lossPct: p.lossPct, tilt: p.tilt, bearing: p.bearing };
   const reqKey = JSON.stringify([p.id, req]);
   const lastDone = useRef('');
   const needFetch = validCoords(p.lat, p.lon) && p.generation?.source !== 'test-data' && !genMatches(p, p.generation) && lastDone.current !== reqKey;
   useEffect(() => {
-    if (!needFetch) return;
+    if (!needFetch || !editRef.current) return; // view-only users see the designer's saved solar data
     const ac = new AbortController();
     const t = setTimeout(async () => {
       setStatus({ kind: 'loading', since: Date.now() });
@@ -188,6 +244,7 @@ export default function App() {
       err => setNotes([`Location not available: ${err.message}`]), { enableHighAccuracy: true, timeout: 15000 });
   };
 
+  const newOne = () => { const n = { ...newProject(cid ? 'New site visit' : 'New project'), id: crypto.randomUUID(), ...(cid ? { stage: 'site_visit' } : {}) }; setProjects(ps => [...ps, n]); setCurId(n.id); setView('design'); go(1); };
   const annualKwhPerKwp = g ? g.monthlyYield.reduce((a, v, m) => a + v * MDAYS[m], 0) / g.inputPeakKwp : 0;
   const dayKwh = day ? day.kw.reduce((a, b) => a + b, 0) * scale : 0;
   const peakHour = day ? day.kw.indexOf(Math.max(...day.kw)) : 0;
@@ -198,11 +255,13 @@ export default function App() {
       <header className="bar">
         <div className="brand"><Logo /><div><b>SolarSage <em>PV Studio</em></b><span>Hybrid and off-grid PV sizing</span></div></div>
         <div className="actions">
-          <select aria-label="Project" value={String(p.id)} onChange={e => setCurId(projects.find(x => String(x.id) === e.target.value)!.id!)}>
-            {projects.map(x => <option key={String(x.id)} value={String(x.id)}>{x.name}</option>)}
-          </select>
-          <button onClick={() => { const n = { ...newProject('New project'), id: crypto.randomUUID() }; setProjects(ps => [...ps, n]); setCurId(n.id); }}>New project</button>
-          <button onClick={() => fileRef.current?.click()} title="Open a SolarSage project file or a Muse export">Open file</button>
+          {cid && <button className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}>Projects</button>}
+          {cid && roles.includes('admin') && <button className={view === 'team' ? 'on' : ''} onClick={() => setView('team')}>Team</button>}
+          {projects.length > 0 && <select aria-label="Project" value={String(p.id)} onChange={e => { setCurId(projects.find(x => String(x.id) === e.target.value)!.id!); setView('design'); }}>
+            {projects.map(x => <option key={String(x.id)} value={String(x.id)}>{x.name || 'Untitled'}{cid ? ` · ${STAGE_NAMES[(x.stage ?? 'site_visit') as Stage]}` : ''}</option>)}
+          </select>}
+          {canStart && <button onClick={newOne}>{cid ? 'New site visit' : 'New project'}</button>}
+          {canStart && <button onClick={() => fileRef.current?.click()} title="Open a SolarSage project file or a Muse export">Open file</button>}
           <button onClick={() => saveProjectFile([p], p.name || 'project')} title="Save this project as a file you can open again">Save file</button>
           <button onClick={() => downloadDesignCsv(p, day)} title="Design report and priced BoQ as a spreadsheet">Export CSV</button>
           <button className={`acct${access.ok ? '' : ' off'}`} onClick={() => setShowAccount(true)} title={user?.email ?? 'Sign in or create an account'}>{user ? accessLabel(access) : 'Sign in'}</button>
@@ -210,19 +269,30 @@ export default function App() {
         </div>
       </header>
 
-      <nav className="steps" aria-label="Design steps">
-        {STEPS.map((s, i) => i < 8
+      {(!cid || view === 'design') && projects.length > 0 && <nav className="steps" aria-label="Design steps">
+        {STEPS.map((s, i) => i < (fieldOnly ? 3 : 8)
           ? <button key={s} className="step on" aria-current={(step >= 2 ? i === step : i < 2) ? 'step' : undefined} onClick={() => go(Math.max(1, i))}><i>{i + 1}</i><span>{s}</span></button>
-          : <div key={s} className="step" title="Coming in a later step"><i>{i + 1}</i><span>{s}</span></div>)}
-      </nav>
+          : <div key={s} className="step" title="Done by the designer"><i>{i + 1}</i><span>{s}</span></div>)}
+      </nav>}
 
       {status.kind === 'loading' && g?.monthlyDays && <div className="notes" role="status"><p>Fetching exact PVGIS output for {pvgisKwp(p)} kWp ({Math.round((Date.now() - status.since) / 1000)} s). Until it arrives, figures are scaled from the {g.inputPeakKwp} kWp run.</p></div>}
       {srcNote && <div className={`notes${srcNote.warn ? ' warn' : ''}`} role="status"><p>{srcNote.text}</p>{status.kind === 'error' && <button className="link" onClick={() => setNonce(n => n + 1)}>Retry PVGIS</button>}</div>}
+      {cid && company && view === 'design' && projects.length > 0 && !locked && <StageBar p={p} company={company} email={user?.email ?? ''} unsaved={dirty.length > 0} onMoved={refresh} />}
       {notes.length > 0 && <div className="notes" role="status"><div>{notes.map((n, i) => <p key={i}>{n}</p>)}</div><button className="link" onClick={() => setNotes([])}>Dismiss</button></div>}
 
-      {showAccount && <AccountPanel user={user} access={access} sync={sync} recovery={recovery} onClose={() => { setShowAccount(false); setRecovery(false); }} />}
+      {showAccount && <AccountPanel user={user} access={access} sync={sync} recovery={recovery} companies={companies ?? []} company={company} pick={id => { setCompanyId(id); setShowAccount(false); }} onClose={() => { setShowAccount(false); setRecovery(false); }} />}
 
-      {step >= 3 && locked ? (
+      {user && companies && !company ? (
+        <CompanySetup email={user.email ?? ''} onCreated={id => { setCompanyId(id); loadCompanies(); }} />
+      ) : cid && company && locked ? (
+        <AccountGate access={access} open={() => setShowAccount(true)} />
+      ) : cid && company && view === 'team' ? (
+        <TeamPage company={company} me={uid!} />
+      ) : cid && company && (view === 'board' || !projects.length) ? (
+        <Board projects={projects} company={company} open={id => { setCurId(id); setView('design'); go(fieldOnly ? 1 : Math.max(1, step)); }} create={newOne} />
+      ) : step >= 3 && fieldOnly ? (
+        <main className="page"><section className="load"><div className="gate"><h2>Design is done by the designer</h2><p>As a technician you capture the site and the load. When they're complete, press <b>Submit for design</b> above.</p><button className="pri" onClick={() => go(2)}>Back to load</button></div></section></main>
+      ) : step >= 3 && locked ? (
         <AccountGate access={access} open={() => setShowAccount(true)} />
       ) : step === 6 ? (
         <main className="page">

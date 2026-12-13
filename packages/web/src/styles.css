@@ -154,3 +154,18 @@ button:disabled,button.pri:disabled{opacity:.45;cursor:not-allowed}
 .modal .card{position:relative;width:min(420px,100%);padding:22px}.modal h2{margin:0 0 14px}.modal .field{margin-bottom:12px}
 .modal .close{position:absolute;top:12px;right:14px}.modal .plan{font-weight:600}.modal .plan.ok{color:var(--ok)}.modal .plan.bad{color:var(--bad)}
 .gate{max-width:620px;margin:6vh auto;text-align:center}.gate p{margin:10px 0 18px}
+.actions button.on{background:var(--sun);color:#14161a;border-color:var(--sun)}
+.row.center{justify-content:center}.row.between{justify-content:space-between;align-items:center;flex-wrap:wrap}.h{margin:0}.h small{color:var(--mute);font-weight:500;font-size:14px;margin-left:6px}
+.chk{display:inline-flex;gap:6px;align-items:center;font-size:14px}
+.board{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:16px}
+.board .col{background:#eceef1;border-radius:12px;padding:10px;min-height:120px}.board h3{margin:2px 4px 10px;font-size:14px;display:flex;justify-content:space-between}
+.pcard{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;cursor:pointer}
+.pcard span{font-size:13px;color:var(--mute)}.pcard small{font-size:11px;color:var(--mute)}.pcard:hover{border-color:var(--sun)}
+.st-design h3{color:#1d5fbf}.st-proposal h3{color:#8a5a00}.st-won h3,.st-commissioned h3{color:var(--ok)}.st-lost h3{color:var(--bad)}
+.stagebar{margin:14px clamp(14px,3vw,28px) 0;padding:12px 16px;background:#fff;border:1px solid var(--line);border-radius:var(--r)}
+.flow{display:flex;flex-wrap:wrap;gap:4px;list-style:none;padding:0;margin:0 0 10px}.flow li{font-size:12px;font-weight:600;padding:4px 10px;border-radius:20px;background:var(--bg);color:var(--mute)}
+.flow li.done{background:#e7f6ef;color:var(--ok)}.flow li.now{background:var(--sun);color:#14161a}
+.stagebar .row{flex-wrap:wrap}.grow{flex:1;min-width:200px}
+.log{list-style:none;padding:0;margin:10px 0 0;font-size:14px}.log li{padding:6px 0;border-top:1px solid var(--line)}.log small{color:var(--mute)}
+.chk input{width:auto;height:auto;margin:0}
+.tbl input[type=checkbox],.chk input[type=checkbox]{width:18px;height:18px;margin:0;flex:none}form.row input[type=email]{max-width:320px}

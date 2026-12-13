@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { supabase, redirectTo, type Access, type User } from './cloud';
+import { supabase, redirectTo, ROLE_NAMES, type Access, type User, type Company } from './cloud';
 
 type Mode = 'signin' | 'signup' | 'reset' | 'newpass';
 
@@ -8,11 +8,12 @@ export function accessLabel(a: Access) {
   if (a.kind === 'subscribed') return `Subscribed, ${a.daysLeft} day${a.daysLeft === 1 ? '' : 's'} left`;
   if (a.kind === 'trial') return `Free trial, ${a.daysLeft} day${a.daysLeft === 1 ? '' : 's'} left`;
   if (a.kind === 'expired') return 'Trial ended';
+  if (a.kind === 'no-company') return 'Set up company';
   return 'Not signed in';
 }
 
 /** Sign in, create an account, reset a password, or (signed in) see the plan and sign out. */
-export function AccountPanel({ user, access, sync, recovery, onClose }: { user: User | null; access: Access; sync: string; recovery: boolean; onClose: () => void }) {
+export function AccountPanel({ user, access, sync, recovery, onClose, companies, company, pick }: { user: User | null; access: Access; sync: string; recovery: boolean; onClose: () => void; companies: Company[]; company: Company | null; pick: (id: string) => void }) {
   const [mode, setMode] = useState<Mode>(recovery ? 'newpass' : 'signin');
   const [email, setEmail] = useState(''), [pass, setPass] = useState('');
   const [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
@@ -45,9 +46,10 @@ export function AccountPanel({ user, access, sync, recovery, onClose }: { user: 
           <>
             <h2>Your account</h2>
             <p><b>{user.email}</b></p>
+            {companies.length > 1 && <label className="field"><span>Company</span><div className="inp"><select value={company?.id ?? ''} onChange={e => pick(e.target.value)}>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div></label>}
+            {company && <p>{companies.length > 1 ? '' : <>{company.name}: </>}{company.roles.map(r => ROLE_NAMES[r]).join(', ')}</p>}
             <p className={`plan ${access.ok ? 'ok' : 'bad'}`}>{accessLabel(access)}</p>
             {access.kind === 'expired' && <p className="hint">Subscriptions (KES 1,000 a month) are coming soon. Your projects stay saved in the meantime.</p>}
-            {access.setupMissing && <p className="hint">Account database not set up yet: the trial is counted from your sign-up date.</p>}
             <p className="hint">Projects: {sync}</p>
             <div className="row"><button onClick={() => run(async () => { await supabase.auth.signOut(); onClose(); })} disabled={busy}>Sign out</button></div>
           </>

@@ -46,6 +46,8 @@ export interface Project {
   boqInverterId: string | null; boqInverterQty: number | null; boqBatteryId: string | null; boqBatteryQty: number | null;
   boqMountingType: string | null; boqControlBoxes: number;
   updatedAt: string;
+  /** Workflow stage, set by the server (company projects only). */
+  stage?: string;
 }
 
 /** Kenya defaults for a new project: tilt 12°, north-facing, 14% loss, 80% starting charge. */
