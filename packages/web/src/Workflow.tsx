@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CompanyDetails } from './Proposal';
 import type { Project } from '@solarsage/engine';
 import {
   createCompany, team, invite, cancelInvite, setRoles, removeMember, setStage, history, comment, hasRole,
@@ -65,6 +66,7 @@ export function TeamPage({ company, me }: { company: Company; me: string }) {
         {msg && <div className={`check ${msg.bad ? 'fail' : 'ok'}`}><p>{msg.text}</p></div>}
         <p className="hint">Technicians do site visits and load surveys. Designers size the system. Sales turn designs into proposals and quotes. Project managers run installation. Admins manage staff and see everything. One person can hold several roles.</p>
       </div>
+      {admin && <CompanyDetails cid={company.id} canEdit />}
     </section></main>
   );
 }

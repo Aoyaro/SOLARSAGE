@@ -130,3 +130,19 @@ export function mergeProjects(local: Project[], cloud: Row[]): { merged: Project
 
 /** Where the confirmation and password-reset emails send people back to. */
 export const redirectTo = () => (location.protocol === 'https:' && location.hostname !== 'localhost' ? location.origin + '/' : 'https://solarsage-solarsage.vercel.app/');
+
+/** Letterhead details printed on proposals. Shared by the company (admin edits); on this device only when signed out. */
+export type CompanyProfile = { legalName?: string; address?: string; phone?: string; email?: string; website?: string; kraPin?: string; bank?: string; logo?: string };
+const LOCAL_PROFILE = 'solarsage.companyProfile';
+export async function loadCompanyProfile(cid: string | null): Promise<CompanyProfile> {
+  if (!cid) { try { return JSON.parse(localStorage.getItem(LOCAL_PROFILE) ?? '{}'); } catch { return {}; } }
+  const r = await supabase.from('companies').select('profile').eq('id', cid).maybeSingle();
+  if (r.error) throw new Error(r.error.message.includes('profile') ? 'Company details need the second setup script (002_company_profile.sql) to be run in Supabase.' : r.error.message);
+  return (r.data?.profile ?? {}) as CompanyProfile;
+}
+export async function saveCompanyProfile(cid: string | null, prof: CompanyProfile) {
+  if (!cid) { localStorage.setItem(LOCAL_PROFILE, JSON.stringify(prof)); return; }
+  const r = await supabase.from('companies').update({ profile: prof }).eq('id', cid).select('id');
+  if (r.error) throw new Error(r.error.message);
+  if (!r.data?.length) throw new Error('Only an admin can change the company details.');
+}

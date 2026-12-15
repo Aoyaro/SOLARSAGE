@@ -16,11 +16,12 @@ import { loadCustom, saveCustom } from './equipmentStore';
 import { Field, Kpi } from './ui';
 import { supabase, fetchOwner, myCompanies, accessFor, pullProjects, pushProjects, mergeProjects, hasRole, EDITORS, STAGE_NAMES, type Company, type Stage, type User } from './cloud';
 import { CompanySetup, TeamPage, Board, StageBar } from './Workflow';
+import { ProposalStep } from './Proposal';
 import { AccountPanel, AccountGate, accessLabel } from './Account';
 
 const STORE = 'solarsage.projects.v1';
 const COMPANY_KEY = 'solarsage.company';
-const STEPS = ['Site', 'Generation', 'Load', 'Hourly match', 'Inverter', 'Battery', 'Panels', 'Priced BoQ'];
+const STEPS = ['Site', 'Generation', 'Load', 'Hourly match', 'Inverter', 'Battery', 'Panels', 'Priced BoQ', 'Proposal'];
 const MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -64,8 +65,8 @@ export default function App() {
   const p = projects.find(x => x.id === curId) ?? projects[0] ?? blank;
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [notes, setNotes] = useState<string[]>([]);
-  const [step, setStep] = useState(() => ({ '#load': 2, '#match': 3, '#inverter': 4, '#battery': 5, '#panels': 6, '#boq': 7 } as Record<string, number>)[location.hash] ?? 1);
-  const go = (i: number) => { setStep(i); history.replaceState(null, '', ['#site', '#site', '#load', '#match', '#inverter', '#battery', '#panels', '#boq'][i]); window.scrollTo({ top: 0 }); };
+  const [step, setStep] = useState(() => ({ '#load': 2, '#match': 3, '#inverter': 4, '#battery': 5, '#panels': 6, '#boq': 7, '#proposal': 8 } as Record<string, number>)[location.hash] ?? 1);
+  const go = (i: number) => { setStep(i); history.replaceState(null, '', ['#site', '#site', '#load', '#match', '#inverter', '#battery', '#panels', '#boq', '#proposal'][i]); window.scrollTo({ top: 0 }); };
   const [nonce, setNonce] = useState(0);
   const [, tick] = useState(0);
   const editRef = useRef(true);
@@ -164,7 +165,8 @@ export default function App() {
 
   const access = accessFor(user, company, owner);
   editRef.current = !cid || hasRole(company?.roles ?? [], EDITORS[(p.stage ?? 'site_visit') as Stage]);
-  const locked = authReady && !access.ok;
+  const devUnlock = import.meta.env.DEV && localStorage.getItem('solarsage.devUnlock') === '1'; // local testing only, never in the built app
+  const locked = authReady && !access.ok && !devUnlock;
   const roles = company?.roles ?? [];
   const pStage = (p.stage ?? 'site_visit') as Stage;
   const canEdit = !cid || hasRole(roles, EDITORS[pStage]);
@@ -270,7 +272,7 @@ export default function App() {
       </header>
 
       {(!cid || view === 'design') && projects.length > 0 && <nav className="steps" aria-label="Design steps">
-        {STEPS.map((s, i) => i < (fieldOnly ? 3 : 8)
+        {STEPS.map((s, i) => i < (fieldOnly ? 3 : 9)
           ? <button key={s} className="step on" aria-current={(step >= 2 ? i === step : i < 2) ? 'step' : undefined} onClick={() => go(Math.max(1, i))}><i>{i + 1}</i><span>{s}</span></button>
           : <div key={s} className="step" title="Done by the designer"><i>{i + 1}</i><span>{s}</span></div>)}
       </nav>}
@@ -302,7 +304,12 @@ export default function App() {
       ) : step === 7 ? (
         <main className="page">
           <BoqStep p={p} update={update} day={day} go={go} />
-          <div className="next"><button onClick={() => go(6)}>Back to panels</button></div>
+          <div className="next"><button onClick={() => go(6)}>Back to panels</button><button className="pri" onClick={() => go(8)}>Next: proposal</button></div>
+        </main>
+      ) : step === 8 ? (
+        <main className="page">
+          <ProposalStep p={p} update={update} day={day} go={go} cid={cid} admin={roles.includes('admin')} />
+          <div className="next no-print"><button onClick={() => go(7)}>Back to BoQ</button></div>
         </main>
       ) : step === 5 ? (
         <main className="page">
