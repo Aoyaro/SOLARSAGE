@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { hourlyMatch, sensitivity, projectLoad, scheduleToHourly, worstMonth, type Project, type Generation } from '@solarsage/engine';
+import { hourlyMatch, sensitivity, projectLoad, scheduleToHourly, worstMonth, recommendGridTieKwp, gridTieResult, DEFAULT_SPILL_PCT, type Project, type Generation } from '@solarsage/engine';
 import { EChart, matchDayOption, sensitivityOption, monthlyMatchOption, MONTHS, HOURS } from './charts';
-import { Kpi, OwnerOnly } from './ui';
+import { Field, Kpi, OwnerOnly } from './ui';
 
 const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const fmt = (v: number, d = 2) => v.toLocaleString('en-KE', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -45,6 +45,9 @@ export function MatchStep({ p, update, g, day, go }: {
   if (!day || !g) return <div className="card"><div className="empty"><p>Generation is needed first.</p><button className="pri" onClick={() => go(1)}>Go to site and generation</button></div></div>;
   if (!load || total <= 0) return <div className="card"><div className="empty"><p>{err ?? `The load in use (${p.loadMode === 'schedule' ? 'appliance schedule' : p.loadMode === 'hourly' ? 'hourly values' : 'logger file'}) is empty.`}</p><button className="pri" onClick={() => go(2)}>Go to load</button></div></div>;
   const t = r!.totals;
+  const gridTie = p.systemType === 'grid-tie', zeroExport = (p.gtExport ?? 'zero') === 'zero';
+  const gtRec = gridTie ? recommendGridTieKwp(load, day.kw, ref, p.gtSpillPct ?? DEFAULT_SPILL_PCT) : null;
+  const gtNow = gridTie ? gridTieResult(load, day.kw, ref, p.trialKwp) : null;
 
   return (
     <section className="load">
@@ -71,9 +74,20 @@ export function MatchStep({ p, update, g, day, go }: {
           <Kpi value={fmt(t.solar, 1)} unit="kWh" label={`Solar at ${p.trialKwp} kWp`} />
           <Kpi value={fmt(t.direct, 1)} unit="kWh" label="Solar used directly" />
           <Kpi accent value={fmt(t.pctMetDirect, 1)} unit="%" label="Of load met directly" />
-          <div className="kpi bad"><b>{fmt(t.deficit, 2)}<small> kWh</small></b><span>Deficit: from battery or grid</span></div>
-          <div className="kpi good"><b>{fmt(t.surplus, 2)}<small> kWh</small></b><span>Surplus: to battery or export</span></div>
+          <div className="kpi bad"><b>{fmt(t.deficit, 2)}<small> kWh</small></b><span>{gridTie ? 'Deficit: from the grid' : 'Deficit: from battery or grid'}</span></div>
+          <div className="kpi good"><b>{fmt(t.surplus, 2)}<small> kWh</small></b><span>{gridTie ? (zeroExport ? 'Surplus: wasted (no export)' : 'Surplus: exported') : 'Surplus: to battery or export'}</span></div>
         </div>
+        {gridTie && gtRec != null && (
+          <div className="gtbox">
+            <div className="row">
+              <Field label="Grid export"><select value={p.gtExport ?? 'zero'} onChange={e => update({ gtExport: e.target.value as 'zero' | 'net' })}><option value="zero">Not allowed (zero export)</option><option value="net">Net metering (export credited)</option></select></Field>
+              <Field label="Allowed waste" unit="% of solar"><input type="number" min="0" max="50" step="1" value={p.gtSpillPct ?? DEFAULT_SPILL_PCT} onChange={e => { const v = +e.target.value; if (v >= 0 && v <= 50) update({ gtSpillPct: v }); }} /></Field>
+            </div>
+            <p><b>Self-consumption sizing:</b> about <b>{fmt(gtRec, 1)} kWp</b> is the largest array whose surplus stays within {p.gtSpillPct ?? DEFAULT_SPILL_PCT}% of its output on this design day.{Math.abs(gtRec - p.trialKwp) > 0.05 && <> <button className="sm" onClick={() => update({ trialKwp: gtRec })}>Use {fmt(gtRec, 1)} kWp</button></>}</p>
+            {!zeroExport && <p className="hint">With net metering a larger array can pay off. Check the utility's export terms before sizing above this.</p>}
+            <p className="hint">At {p.trialKwp} kWp the site uses {fmt(gtNow!.selfConsumptionPct, 0)}% of the solar, and solar covers {fmt(gtNow!.solarFractionPct, 0)}% of the day's load.</p>
+          </div>
+        )}
         <p className="hint">Load in use: <b>{p.loadMode === 'schedule' ? 'appliance schedule' : p.loadMode === 'hourly' ? 'hourly values' : `logger ${p.loadSource?.selectedDay === 'average' ? 'average day' : p.loadSource?.selectedDay === 'peak' ? 'peak day' : p.loadSource?.selectedDay}`}</b>. <button className="link" onClick={() => go(2)}>Change it in step 3</button></p>
 
         <div className="chart-card">

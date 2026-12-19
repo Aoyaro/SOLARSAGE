@@ -18,19 +18,21 @@ export function InverterStep({ p, update, day, go }: { p: Project; update: (x: P
   const pvFallback = inverter && !controller && pvLimit == null ? pvRatioCheck(p.trialKwp, totalKw, p.inverterPvRatio) : null;
   const intervalPeak = p.loadMode === 'logger' ? p.loadSource?.peakKw : undefined;
   const auto = !p.inverterModelId;
+  const gt = d.gridTie;
 
   return (
     <section className="load">
       <div className="card">
-        <div className="card-h"><h2>Inverter <small>Sized from the peak load; checked against the chosen model's datasheet</small></h2><span className="tag">Step 5</span></div>
+        <div className="card-h"><h2>Inverter <small>{gt ? 'Sized from the array' : 'Sized from the peak load'}; checked against the chosen model's datasheet</small></h2><span className="tag">{gt ? "Step 5 · grid-tie" : "Step 5"}</span></div>
         <div className="kpis">
-          <Kpi value={fmt(d.peakKw)} unit="kW" label="Peak hourly load" />
-          <Kpi accent value={fmt(inv.continuousKw)} unit="kW" label="Continuous rating needed" />
+          {gt ? <Kpi value={fmt(p.trialKwp)} unit="kWp" label="Solar array" /> : <Kpi value={fmt(d.peakKw)} unit="kW" label="Peak hourly load" />}
+          <Kpi accent value={fmt(inv.continuousKw)} unit="kW" label={gt ? 'Inverter AC rating needed' : 'Continuous rating needed'} />
           <Kpi value={inverter ? `${invCount} × ${fmt(inverter.ratedKw, inverter.ratedKw % 1 ? 1 : 0)}` : '—'} unit="kW" label={inverter ? `${inverter.brand} ${inverter.model}${auto ? ' (recommended)' : ''}` : 'No model suits this design'} />
-          <Kpi value={chargeKw != null ? fmt(chargeKw) : '—'} unit="kW" label={chargeKw != null ? 'Battery charging power' : 'Charging power not on datasheet'} />
+          {gt ? <Kpi value={fmt(d.dcAc)} label="DC/AC ratio" /> : <Kpi value={chargeKw != null ? fmt(chargeKw) : '—'} unit="kW" label={chargeKw != null ? 'Battery charging power' : 'Charging power not on datasheet'} />}
         </div>
-        <OwnerOnly><p className="hint">Peak {fmt(d.peakKw)} kW ÷ 0.8 = {fmt(inv.deratedKw)} kW derated; × {1 + inv.marginPct / 100} margin = <b>{fmt(inv.continuousKw)} kW</b> continuous.</p></OwnerOnly>
-        {intervalPeak != null && <p className="hint">The logger's highest interval reading was {fmt(intervalPeak)} kW. Use the surge rating below to judge short peaks.</p>}
+        {gt && <p className="hint">Grid-tie: the grid covers the load peaks, so the inverter is sized from the array. The site's peak load is {fmt(d.peakKw)} kW.</p>}
+        <OwnerOnly>{gt ? <p className="hint">{fmt(p.trialKwp)} kWp ÷ {d.dcAc} DC/AC = <b>{fmt(inv.continuousKw)} kW</b> AC.</p> : <p className="hint">Peak {fmt(d.peakKw)} kW ÷ 0.8 = {fmt(inv.deratedKw)} kW derated; × {1 + inv.marginPct / 100} margin = <b>{fmt(inv.continuousKw)} kW</b> continuous.</p>}</OwnerOnly>
+        {!gt && intervalPeak != null && <p className="hint">The logger's highest interval reading was {fmt(intervalPeak)} kW. Use the surge rating below to judge short peaks.</p>}
       </div>
 
       <div className="cards2">
@@ -39,11 +41,12 @@ export function InverterStep({ p, update, day, go }: { p: Project; update: (x: P
           <div className="f4">
             <label className="field wide"><span>Inverter model</span>
               <ModelPicker kind="inverter" value={p.inverterModelId} generic={recInv ? `Recommended: ${recInv.count} × ${recInv.m.brand} ${recInv.m.model}` : 'No catalogue model suits; add your own'}
-                filter={(x: any) => x.batteryVmin <= batteryV && batteryV <= x.batteryVmax}
+                filter={(x: any) => (gt ? x.kind === 'grid-tie' : x.kind !== 'grid-tie' && x.batteryVmin <= batteryV && batteryV <= x.batteryVmax)}
                 onPick={id => update({ inverterModelId: id, inverterCount: null })} /></label>
             <Field label="Phase"><select value={p.inverterPhase} onChange={e => update({ inverterPhase: e.target.value, inverterModelId: null, inverterCount: null })}>
               <option value="single">Single phase</option><option value="three">Three phase</option><option value="any">Any</option></select></Field>
-            <Field label="Margin" unit="%"><input type="number" min="0" step="5" value={p.inverterMarginPct} onChange={e => { const v = parseFloat(e.target.value); if (isFinite(v) && v >= 0) update({ inverterMarginPct: v }); }} /></Field>
+            {gt ? <Field label="DC/AC ratio"><input type="number" min="0.8" max="1.6" step="0.05" value={d.dcAc} onChange={e => { const v = parseFloat(e.target.value); if (v >= 0.8 && v <= 1.6) update({ gtDcAc: v }); }} /></Field>
+              : <Field label="Margin" unit="%"><input type="number" min="0" step="5" value={p.inverterMarginPct} onChange={e => { const v = parseFloat(e.target.value); if (isFinite(v) && v >= 0) update({ inverterMarginPct: v }); }} /></Field>}
             <Field label="Inverters in parallel" unit={p.inverterCount != null ? 'set' : 'auto'}><input type="number" min="1" step="1" value={p.inverterCount ?? ''} placeholder={String(invNeeded?.count ?? 1)}
               onChange={e => update({ inverterCount: e.target.value === '' ? null : Math.max(1, Math.round(+e.target.value)) })} /></Field>
           </div>
@@ -76,11 +79,11 @@ export function InverterStep({ p, update, day, go }: { p: Project; update: (x: P
             {(p.inverterPhase === 'single' || p.inverterPhase === 'three') && inverter.phase !== p.inverterPhase && <div className="check warn"><b>{inverter.phase === 'single' ? 'Single-phase model on a three-phase design' : 'Three-phase model on a single-phase design'}</b><p>{inverter.phase === 'single' ? 'Use them in sets of three, one per phase, if the maker allows it.' : 'Check the site supply.'}</p></div>}
             {controller && <div className="check ok"><b>{ctrlCount} × {controller.model} charge the battery</b><p>Up to {fmt(chargeKw!)} kW of solar charging ({controller.chargeA} A × {ctrlCount} at {fmt(batteryV, 1)} V).</p></div>}
             {inverter.incomplete && <div className="check warn"><b>Datasheet incomplete</b><p>{inverter.source.note ?? 'Some values are missing.'} Checks that need the missing values are skipped.</p></div>}
-            <div className={totalKw >= inv.continuousKw - 1e-9 ? 'check ok' : 'check fail'}><b>{totalKw >= inv.continuousKw - 1e-9 ? 'Covers the continuous rating' : 'Too small for the continuous rating'}</b>
+            <div className={totalKw >= inv.continuousKw - 1e-9 ? 'check ok' : 'check fail'}><b>{totalKw >= inv.continuousKw - 1e-9 ? (gt ? 'AC rating suits the array' : 'Covers the continuous rating') : (gt ? 'Too small for the array' : 'Too small for the continuous rating')}</b>
               <p>{invCount} × {fmt(inverter.ratedKw, 1)} kW = <b>{fmt(totalKw, 1)} kW</b> against <b>{fmt(inv.continuousKw)} kW</b> needed.{totalKw < inv.continuousKw && invNeeded && <> <button className="link" onClick={() => update({ inverterCount: invNeeded.count })}>Use {invNeeded.count} in parallel</button></>}</p></div>
             {inverter.maxParallel != null && invCount > inverter.maxParallel && <div className="check fail"><b>{invCount} in parallel is more than the {inverter.maxParallel} the maker allows</b><p>Choose a larger model.</p></div>}
             {invCount > 1 && inverter.maxParallel == null && <div className="check warn"><b>Parallel operation not on the datasheet</b><p>Confirm with the supplier that {invCount} units can run in parallel.</p></div>}
-            <div className={vOk ? 'check ok' : 'check fail'}><b>{vOk ? 'Battery voltage suits the inverter' : 'Battery voltage does not suit the inverter'}</b><p>Bank {fmt(batteryV, 1)} V; inverter takes {inverter.batteryVmin}–{inverter.batteryVmax} V.{!vOk && <> <button className="link" onClick={() => go(5)}>Change the battery</button></>}</p></div>
+            {!gt && <div className={vOk ? 'check ok' : 'check fail'}><b>{vOk ? 'Battery voltage suits the inverter' : 'Battery voltage does not suit the inverter'}</b><p>Bank {fmt(batteryV, 1)} V; inverter takes {inverter.batteryVmin}–{inverter.batteryVmax} V.{!vOk && <> <button className="link" onClick={() => go(5)}>Change the battery</button></>}</p></div>}
             {pvLimit != null && <div className={p.trialKwp <= pvLimit + 1e-9 ? 'check ok' : d.pvLimitSoft ? 'check warn' : 'check fail'}><b>{p.trialKwp <= pvLimit + 1e-9 ? 'The array fits the PV input' : 'The array is bigger than the PV input allows'}</b><p>Array {fmt(p.trialKwp, 1)} kWp; the datasheet allows {fmt(pvLimit, 1)} kWp{controller ? ` across ${ctrlCount} charge controller${ctrlCount > 1 ? 's' : ''}` : invCount > 1 ? ` across ${invCount} inverters` : ''}.{controller && p.trialKwp > pvLimit + 1e-9 && (d.pvLimitSoft ? ' The controllers limit their own output, so this is allowed; some midday power is lost.' : <> <button className="link" onClick={() => update({ controllerCount: ctrlCount + 1 })}>Add a controller ({ctrlCount + 1})</button></>)}</p></div>}
             {pvFallback && <div className={pvFallback.pass ? 'check ok' : 'check fail'}><b>{pvFallback.pass ? 'The array fits the PV input' : 'The array is bigger than the PV input allows'}</b><p>Max PV is not on this datasheet, so the {p.inverterPvRatio} kWp per kW rule is used: limit {fmt(pvFallback.limitKwp, 1)} kWp for {fmt(p.trialKwp, 1)} kWp.</p></div>}
             {chargeKw != null && maxUnits != null && <div className={units <= maxUnits ? 'check ok' : 'check warn'}><b>{units <= maxUnits ? `Can charge the ${units}-unit bank` : `${units} units: more than one day of charging can fill from the floor`}</b>

@@ -146,10 +146,11 @@ export function ProposalStep({ p, update, day, go, cid, admin }: { p: Project; u
         <div className="doc-kpis">
           <div><b>{n1(kwp)} kWp</b><span>Solar array: {modules} × {panel ? `${panel.watts} W ${panel.brand}` : 'panels'}</span></div>
           <div><b>{d.inverter ? `${n1(d.inverter.ratedKw * d.invCount)} kW` : '–'}</b><span>Inverter: {d.invCount} × {d.inverter ? `${d.inverter.brand} ${d.inverter.model}` : '–'}</span></div>
-          <div><b>{n1(d.units * d.unitKwh)} kWh</b><span>Battery storage: {d.units} × {n1(d.unitKwh)} kWh ({n1(usable)} kWh usable)</span></div>
+          {d.gridTie ? <div><b>{Math.round(d.gt!.solarFractionPct)}%</b><span>Of the site's daily energy from solar (grid-tie, no battery)</span></div>
+            : <div><b>{n1(d.units * d.unitKwh)} kWh</b><span>Battery storage: {d.units} × {n1(d.unitKwh)} kWh ({n1(usable)} kWh usable)</span></div>}
           <div><b>{Math.round(annual).toLocaleString('en-KE')} kWh</b><span>Estimated solar production per year</span></div>
         </div>
-        <p className="doc-p">Your site uses about <b>{n1(d.m.totals.load)} kWh</b> a day. On the design day ({day.label.toLowerCase()}) the array produces about <b>{n1(d.m.totals.solar)} kWh</b>, and the battery carries the load through the evening and night.</p>
+        <p className="doc-p">Your site uses about <b>{n1(d.m.totals.load)} kWh</b> a day. On the design day ({day.label.toLowerCase()}) the array produces about <b>{n1(d.m.totals.solar)} kWh</b>{d.gridTie ? <>, of which the site uses about <b>{n1(d.gt!.selfUsedKwh)} kWh</b> directly. The grid supplies the rest, mainly at night.</> : ', and the battery carries the load through the evening and night.'}</p>
         {monthly.length === 12 && (
           <figure className="doc-chart">
             <svg viewBox="0 0 600 170" role="img" aria-label="Estimated monthly production">

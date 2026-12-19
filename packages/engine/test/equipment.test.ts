@@ -7,7 +7,7 @@ const bat = (id: string) => BATTERIES.find(m => m.id === id)!;
 describe('equipment library', () => {
   it('every battery and inverter has the fields the sizing needs', () => {
     for (const b of BATTERIES) { expect(b.kwh, b.id).toBeGreaterThan(0); expect(b.maxDodPct, b.id).toBeGreaterThan(0); }
-    for (const i of INVERTERS) { expect(i.ratedKw, i.id).toBeGreaterThan(0); expect(i.batteryVmax, i.id).toBeGreaterThan(i.batteryVmin); }
+    for (const i of INVERTERS) { expect(i.ratedKw, i.id).toBeGreaterThan(0); if (i.kind !== 'grid-tie') expect(i.batteryVmax, i.id).toBeGreaterThan(i.batteryVmin); }
     expect(INVERTERS.filter(i => i.kind === 'inverter-charger').every(i => i.brand === 'Victron')).toBe(true);
   });
   it('Victron controllers: count for the array; PV window above the battery', () => {

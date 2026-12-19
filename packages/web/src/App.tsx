@@ -351,6 +351,7 @@ export default function App() {
           </div>
           <h3>Array</h3>
           <div className="f2">
+            <Field label="System type"><select value={p.systemType ?? 'hybrid'} onChange={e => update({ systemType: e.target.value as Project['systemType'], inverterModelId: null, inverterCount: null })}><option value="hybrid">Hybrid or off-grid (with battery)</option><option value="grid-tie">Grid-tie (no battery)</option></select></Field>
             <Field label="Mounting"><select value={p.mounting} onChange={e => update({ mounting: e.target.value })}><option value="roof">Roof</option><option value="ground">Ground</option></select></Field>
             <Field label="Tilt" unit="°"><input type="number" step="1" min="0" max="90" value={p.tilt} onChange={num('tilt')} /></Field>
             <Field label="Bearing, 0 = north" unit="°"><input type="number" step="1" min="0" max="359" value={p.bearing} onChange={num('bearing')} /></Field>

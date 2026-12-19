@@ -49,6 +49,10 @@ export interface Project {
   /** Proposal: the client and the quotation details. */
   client?: { name?: string; contact?: string; phone?: string; email?: string; address?: string };
   quote?: { number?: string; date?: string; validDays?: number; scope?: string; paymentTerms?: string; warranty?: string; notes?: string; leadTime?: string };
+  /** System type: hybrid/off-grid (battery) or grid-tie (no battery). Missing means hybrid. */
+  systemType?: 'hybrid' | 'grid-tie';
+  /** Grid-tie: DC/AC ratio for the inverter, export rule and the spill limit for the recommended array. */
+  gtDcAc?: number; gtExport?: 'zero' | 'net'; gtSpillPct?: number;
   /** Implementation: tasks, materials and commissioning. */
   impl?: import('./implementation').Implementation;
   /** Workflow stage, set by the server (company projects only). */

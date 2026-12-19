@@ -31,7 +31,9 @@ export function BuildStep({ p, update, day, go, cid, email }: { p: Project; upda
   const set = (x: Partial<Implementation>) => update({ impl: { ...im, ...x } });
   const tasks = im.tasks ?? defaultTasks();
   const setTask = (id: string, x: Partial<ImplTask>) => set({ tasks: tasks.map(t => (t.id === id ? { ...t, ...x } : t)) });
-  const materials = mergeMaterials(im.materials, materialsFrom(b.lines, { fuses: !!r.sc?.fusesNeeded }));
+  const gridTie = p.systemType === 'grid-tie';
+  const CHECKS = gridTie ? SYSTEM_CHECKS.filter(c => c.group !== 'Battery' && c.id !== 'changeover') : SYSTEM_CHECKS;
+  const materials = mergeMaterials(im.materials, materialsFrom(b.lines, { fuses: !!r.sc?.fusesNeeded }).filter(m => !(gridTie && (m.key.startsWith('bos-bat') || m.key === 'bos-changeover'))));
   const setMat = (key: string, x: Partial<ImplMaterial>) => set({ materials: materials.map(m => (m.key === key ? { ...m, ...x } : m)) });
   const S = r.S!, T = r.T!, panel = r.panel;
   const w = vocWindow(panel, S, r.tColdC, r.tCellHotC);
@@ -44,10 +46,10 @@ export function BuildStep({ p, update, day, go, cid, email }: { p: Project; upda
   const done = tasks.filter(t => t.done).length;
   const onSite = materials.filter(m => m.status === 'delivered' || m.status === 'installed').length;
   const strPass = results.filter(x => x.all === 'pass').length, strFail = results.filter(x => x.all === 'fail').length;
-  const chkDone = SYSTEM_CHECKS.filter(c => checks[c.id]?.ok != null).length, chkFail = SYSTEM_CHECKS.filter(c => checks[c.id]?.ok === false).length;
-  const allPass = strPass === T && chkDone === SYSTEM_CHECKS.length && chkFail === 0;
+  const chkDone = CHECKS.filter(c => checks[c.id]?.ok != null).length, chkFail = CHECKS.filter(c => checks[c.id]?.ok === false).length;
+  const allPass = strPass === T && chkDone === CHECKS.length && chkFail === 0;
   const print = () => { document.body.classList.add('printing-doc'); setTimeout(() => { window.print(); document.body.classList.remove('printing-doc'); }, 50); };
-  const groups = [...new Set(SYSTEM_CHECKS.map(c => c.group))];
+  const groups = [...new Set(CHECKS.map(c => c.group))];
   const yn = (v: boolean | null | undefined, on: (v: boolean | null) => void) => (
     <span className="yn">{[true, false].map(o => <button key={String(o)} className={v === o ? (o ? 'on ok' : 'on bad') : ''} onClick={() => on(v === o ? null : o)}>{o ? 'OK' : 'Fault'}</button>)}</span>
   );
@@ -59,7 +61,7 @@ export function BuildStep({ p, update, day, go, cid, email }: { p: Project; upda
         <div className="kpis4">
           <button className={`kt${tab === 'tasks' ? ' on' : ''}`} onClick={() => setTab('tasks')}><b>{done}/{tasks.length}</b><span>Tasks done</span></button>
           <button className={`kt${tab === 'materials' ? ' on' : ''}`} onClick={() => setTab('materials')}><b>{onSite}/{materials.length}</b><span>Materials on site</span></button>
-          <button className={`kt${tab === 'tests' ? ' on' : ''}${strFail || chkFail ? ' bad' : ''}`} onClick={() => setTab('tests')}><b>{strPass}/{T} · {chkDone - chkFail}/{SYSTEM_CHECKS.length}</b><span>Strings · checks passed</span></button>
+          <button className={`kt${tab === 'tests' ? ' on' : ''}${strFail || chkFail ? ' bad' : ''}`} onClick={() => setTab('tests')}><b>{strPass}/{T} · {chkDone - chkFail}/{CHECKS.length}</b><span>Strings · checks passed</span></button>
           <button className={`kt${tab === 'report' ? ' on' : ''}${allPass ? ' good' : ''}`} onClick={() => setTab('report')}><b>{im.commissionedOn ? longDate(im.commissionedOn) : allPass ? 'Ready' : 'Not yet'}</b><span>Commissioning report</span></button>
         </div>
 
@@ -106,7 +108,7 @@ export function BuildStep({ p, update, day, go, cid, email }: { p: Project; upda
           </tbody></table></div>
           <h3>System checks</h3>
           {groups.map(g => <div key={g} className="chkgroup"><h4>{g}</h4>
-            {SYSTEM_CHECKS.filter(c => c.group === g).map(c => <div key={c.id} className="chkrow">
+            {CHECKS.filter(c => c.group === g).map(c => <div key={c.id} className="chkrow">
               <span>{c.label}</span>
               {c.value && <input className="cell num" aria-label={`${c.label} (${c.value})`} placeholder={c.value} value={checks[c.id]?.value ?? ''} onChange={e => setCheck(c.id, { value: e.target.value })} />}
               {yn(checks[c.id]?.ok, v => setCheck(c.id, { ok: v }))}
@@ -116,7 +118,7 @@ export function BuildStep({ p, update, day, go, cid, email }: { p: Project; upda
         </>}
 
         {tab === 'report' && <>
-          {!allPass && <div className="check warn"><b>Not ready to sign off</b><p>{T - strPass} string{T - strPass === 1 ? '' : 's'} and {SYSTEM_CHECKS.length - chkDone + chkFail} check{SYSTEM_CHECKS.length - chkDone + chkFail === 1 ? '' : 's'} still need a pass. The report below shows what is outstanding.</p></div>}
+          {!allPass && <div className="check warn"><b>Not ready to sign off</b><p>{T - strPass} string{T - strPass === 1 ? '' : 's'} and {CHECKS.length - chkDone + chkFail} check{CHECKS.length - chkDone + chkFail === 1 ? '' : 's'} still need a pass. The report below shows what is outstanding.</p></div>}
           <div className="row">
             <label className="field"><span>Commissioned on</span><div className="inp"><input type="date" value={im.commissionedOn ?? ''} onChange={e => set({ commissionedOn: e.target.value || undefined })} /></div></label>
             <label className="field"><span>Commissioned by</span><div className="inp"><input value={im.commissionedBy ?? ''} placeholder={email} onChange={e => set({ commissionedBy: e.target.value })} /></div></label>
@@ -148,7 +150,7 @@ export function BuildStep({ p, update, day, go, cid, email }: { p: Project; upda
         <p className="doc-p small">Accepted range: Voc {n0(w.min)} to {n0(w.max)} V; insulation at least {irMin} MΩ.</p>
         <h2>System checks</h2>
         <table className="doc-t"><tbody>
-          {SYSTEM_CHECKS.map(c => { const k = checks[c.id]; return <tr key={c.id}><td>{c.label}{k?.value ? `: ${k.value} ${c.value}` : ''}</td><td className={`res r-${k?.ok == null ? 'pending' : k.ok ? 'pass' : 'fail'}`}>{k?.ok == null ? '–' : k.ok ? 'OK' : 'Fault'}</td></tr>; })}
+          {CHECKS.map(c => { const k = checks[c.id]; return <tr key={c.id}><td>{c.label}{k?.value ? `: ${k.value} ${c.value}` : ''}</td><td className={`res r-${k?.ok == null ? 'pending' : k.ok ? 'pass' : 'fail'}`}>{k?.ok == null ? '–' : k.ok ? 'OK' : 'Fault'}</td></tr>; })}
         </tbody></table>
         {im.notes && <><h2>Notes</h2><p className="pre">{im.notes}</p></>}
         <section className="doc-sign">

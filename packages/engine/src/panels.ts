@@ -101,7 +101,9 @@ export function seriesRange(p: PanelModel, inv: InverterModel, tColdC: number, t
 export function maxStringsPerMppt(p: PanelModel, inv: InverterModel, tCellHotC: number) {
   const iscHot = stringElectrical(p, 1, 25, tCellHotC).iscHot;
   const a = inv.iscMpptA != null ? Math.floor(inv.iscMpptA / iscHot + 1e-9) : Infinity;
-  const b = inv.maxImpptA != null ? Math.floor(inv.maxImpptA / p.imp + 1e-9) : Infinity;
+  // Imp above the tracker's working current only clips output (flagged as a warning), so one string is still allowed;
+  // the short-circuit current is the hard limit.
+  const b = inv.maxImpptA != null ? Math.max(1, Math.floor(inv.maxImpptA / p.imp + 1e-9)) : Infinity;
   const n = Math.min(a, b);
   return Number.isFinite(n) ? Math.max(0, n) : null;
 }

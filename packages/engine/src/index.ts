@@ -10,3 +10,5 @@ export * from './equipment';
 export * from './panels';
 export * from './boq';
 export * from './implementation';
+export * from './gridtie';
+export { GT_INVERTERS } from './equipment-gt';

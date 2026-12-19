@@ -203,3 +203,4 @@ tr.muted td{color:var(--mute)}
 select.st-needed{color:var(--bad)}select.st-ordered{color:#8a5a00}select.st-delivered{color:#1d5fbf}select.st-installed{color:var(--ok)}
 .doc .small{font-size:11.5px;color:var(--mute)}
 @media (max-width:700px){.kpis4{grid-template-columns:1fr 1fr}}
+.gtbox{margin-top:12px;padding:12px 14px;background:#f2f7ff;border:1px solid #c8dcf8;border-radius:12px}.gtbox p{margin:6px 0}

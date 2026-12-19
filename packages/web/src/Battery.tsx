@@ -13,6 +13,7 @@ const fmt = (v: number, d = 2) => v.toLocaleString('en-KE', { minimumFractionDig
 export function BatteryStep({ p, update, day, go }: { p: Project; update: (x: Partial<Project>) => void; day: { kw: number[]; label: string } | null; go: (i: number) => void }) {
   const [showWalk, setShowWalk] = useState(false);
   const d = useMemo(() => currentDesign(p, day), [p, day]);
+  if (p.systemType === 'grid-tie') return <div className="card"><div className="card-h"><h2>Battery</h2><span className="tag">Step 6</span></div><div className="empty"><p>This is a grid-tie design, so it has no battery. The grid covers the load at night and when solar falls short. To add storage, change the system type to hybrid on the site step.</p><button className="pri" onClick={() => go(6)}>Next: panels</button></div></div>;
   if (!day) return <div className="card"><div className="empty"><p>Generation is needed first.</p><button className="pri" onClick={() => go(1)}>Go to site and generation</button></div></div>;
   if (!d) return <div className="card"><div className="empty"><p>The load in use is empty.</p><button className="pri" onClick={() => go(2)}>Go to load</button></div></div>;
   const { load, m, ref, b, s, cr, rec, units, battery, inverter, invCount, chargeKw, chargeable, maxUnits, vOk } = d;

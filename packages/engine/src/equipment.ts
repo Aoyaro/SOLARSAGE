@@ -1,4 +1,5 @@
 import { KE_BATTERIES, KE_INVERTERS } from './equipment-ke';
+import { GT_INVERTERS } from './equipment-gt';
 export { CHARGE_CONTROLLERS } from './equipment-ke';
 /**
  * Equipment library: batteries and inverters with their datasheet values (Amos, 13 Dec 2026:
@@ -32,7 +33,7 @@ export interface BatteryModel {
 export interface InverterModel {
   id: string; brand: string; model: string;
   /** 'inverter-charger' (Victron MultiPlus/Quattro): no PV input, solar comes through MPPT charge controllers */
-  kind: 'hybrid' | 'off-grid' | 'inverter-charger';
+  kind: 'hybrid' | 'off-grid' | 'inverter-charger' | 'grid-tie';
   phase: 'single' | 'three';
   /** continuous rated AC output, kW */
   ratedKw: number;
@@ -129,7 +130,8 @@ export const INVERTERS: InverterModel[] = [
     batteryVmin: 40, batteryVmax: 60, maxChargeA: null, maxDischargeA: null, maxPvKw: null, maxDcV: null, mpptMinV: null, mpptMaxV: null, mppts: null, maxImpptA: null, iscMpptA: null,
     maxParallel: null, maxEffPct: null, sku: '6001014740', incomplete: true,
     source: { url: '', note: 'OFF-GRID, not hybrid. Datasheet not found yet; 48 V from the Livoltek pricelist. Please send the datasheet.' } },
-  ...KE_INVERTERS
+  ...KE_INVERTERS,
+  ...GT_INVERTERS
 ];
 
 /** Battery voltage fits the inverter's battery window. */

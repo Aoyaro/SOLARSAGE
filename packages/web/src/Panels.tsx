@@ -30,13 +30,13 @@ export function panelBlockers(p: Project, day: { kw: number[] } | null) {
   const blockers: string[] = [];
   if (!d.inverter) blockers.push('No inverter chosen that suits this design.');
   else {
-    if (totalKw < d.inv.continuousKw - 1e-9) blockers.push('The inverter is too small for the continuous rating.');
+    if (totalKw < d.inv.continuousKw - 1e-9) blockers.push(d.gridTie ? `The inverter is too small for a ${p.trialKwp} kWp array at DC/AC ratio ${d.dcAc}.` : 'The inverter is too small for the continuous rating.');
     if (!d.vOk) blockers.push('The battery voltage does not suit the inverter.');
   }
   if (!S || !T) blockers.push('Choose a string layout.');
   else if (stale) blockers.push(`The array was changed to ${fmt(p.trialKwp)} kWp in hourly match; the string layout is for ${fmt(layoutKwp!)} kWp.`);
   sc?.checks.filter(c => c.level === 'fail').forEach(c => blockers.push(`${c.label}: ${fmt(c.value!, c.unit === 'A' ? 1 : c.unit === 'kWp' ? 2 : 0)} ${c.unit} against ${c.limit} ${c.unit}.`));
-  if (!refill.pass) blockers.push(`The array cannot refill the battery each day (puts back ${fmt(refill.storableKwh)} kWh, the battery gives out ${fmt(refill.drawnKwh)} kWh).`);
+  if (!refill.pass && !d.gridTie) blockers.push(`The array cannot refill the battery each day (puts back ${fmt(refill.storableKwh)} kWh, the battery gives out ${fmt(refill.drawnKwh)} kWh).`);
   return { d, panel, inv, S, T, tColdC, tCellHotC, fromMatch, layoutKwp, stale, sc, refill, blockers } as const;
 }
 
