@@ -1,5 +1,6 @@
 import { KE_BATTERIES, KE_INVERTERS } from './equipment-ke';
 import { GT_INVERTERS } from './equipment-gt';
+import { HV_BATTERIES, HV_INVERTERS } from './equipment-hv';
 export { CHARGE_CONTROLLERS } from './equipment-ke';
 /**
  * Equipment library: batteries and inverters with their datasheet values (Amos, 13 Dec 2026:
@@ -72,7 +73,8 @@ export const BATTERIES: BatteryModel[] = [
   { id: 'fw-lite-home-30-24', brand: 'Freedom Won', model: 'LiTE Home 30/24 (52V)', chemistry: 'LiFePO4', nominalV: 52, kwh: 30, ah: null, maxDodPct: 90,
     maxChargeA: 600, maxDischargeA: 600, maxParallel: null, cycles: '>5500 at 80% DoD', weightKg: 254, bus: 'LV', sku: '10-FRE-0112',
     source: { url: 'https://cdn.shopify.com/s/files/1/1776/7837/files/Spec-Sheet-LiTE-Home-52V-30_24.pdf' } },
-  ...KE_BATTERIES
+  ...KE_BATTERIES,
+  ...HV_BATTERIES
 ];
 
 export const INVERTERS: InverterModel[] = [
@@ -131,6 +133,7 @@ export const INVERTERS: InverterModel[] = [
     maxParallel: null, maxEffPct: null, sku: '6001014740', incomplete: true,
     source: { url: '', note: 'OFF-GRID, not hybrid. Datasheet not found yet; 48 V from the Livoltek pricelist. Please send the datasheet.' } },
   ...KE_INVERTERS,
+  ...HV_INVERTERS,
   ...GT_INVERTERS
 ];
 
