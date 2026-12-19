@@ -12,6 +12,8 @@ export interface Generation {
   inputBearing: number;
   inputLossPct: number;
   inputPeakKwp: number; // reference kWp the series was fetched at
+  /** obstacles sent as the user horizon (shadingKey); missing or '' = terrain horizon only */
+  inputShading?: string;
   radiationDb?: string;
   meteoDb?: string;
   years?: string;

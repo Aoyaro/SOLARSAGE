@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { newProject, importMuseExport, validCoords, worstMonth, designDay, type Project, type Generation } from '@solarsage/engine';
+import { newProject, importMuseExport, validCoords, worstMonth, designDay, shadingKey, type Project, type Generation } from '@solarsage/engine';
+import { LossesCard } from './Losses';
 import { offlineGeneration } from './offline';
 import { fetchGeneration, generationFromFile, pvgisDirectUrl } from './pvgisClient';
 import { EChart, monthlyOption, heatmapOption, dayOption, MONTHS } from './charts';
@@ -38,7 +39,7 @@ const pvgisKwp = (p: Project) => (p.trialKwp > 0 ? p.trialKwp : p.refKwp);
 
 /** Same site and orientation (array size may differ): safe to scale. */
 function sameSite(p: Project, g: Generation | null) {
-  return !!g?.monthlyDays && g.source === 'pvgis' && Math.abs(g.inputLat - p.lat) < 1e-6 && Math.abs(g.inputLon - p.lon) < 1e-6 && g.inputTilt === p.tilt && g.inputLossPct === p.lossPct && g.inputBearing === p.bearing;
+  return !!g?.monthlyDays && g.source === 'pvgis' && Math.abs(g.inputLat - p.lat) < 1e-6 && Math.abs(g.inputLon - p.lon) < 1e-6 && g.inputTilt === p.tilt && g.inputLossPct === p.lossPct && g.inputBearing === p.bearing && (g.inputShading ?? '') === shadingKey(p.obstacles);
 }
 
 /** Plain-language line saying which solar data is in use, when it is not an exact PVGIS run. */
@@ -56,7 +57,7 @@ function sourceNote(p: Project, g: Generation | null, failed: boolean): { warn: 
 
 function genMatches(p: Project, g: Generation | null) {
   if (!g?.monthlyDays) return false;
-  return Math.abs(g.inputLat - p.lat) < 1e-6 && Math.abs(g.inputLon - p.lon) < 1e-6 && g.inputTilt === p.tilt && g.inputLossPct === p.lossPct && Math.abs(g.inputPeakKwp - pvgisKwp(p)) < 1e-3 && g.inputBearing === p.bearing;
+  return Math.abs(g.inputLat - p.lat) < 1e-6 && Math.abs(g.inputLon - p.lon) < 1e-6 && g.inputTilt === p.tilt && g.inputLossPct === p.lossPct && Math.abs(g.inputPeakKwp - pvgisKwp(p)) < 1e-3 && g.inputBearing === p.bearing && (g.inputShading ?? '') === shadingKey(p.obstacles);
 }
 
 export default function App() {
@@ -180,7 +181,8 @@ export default function App() {
     setProjects(ps => ps.map(x => (x.id === curId ? { ...x, ...patch, updatedAt: new Date().toISOString() } : x)));
   }, [curId]);
 
-  const req = { lat: p.lat, lon: p.lon, refKwp: pvgisKwp(p), lossPct: p.lossPct, tilt: p.tilt, bearing: p.bearing };
+  const shading = shadingKey(p.obstacles);
+  const req = { lat: p.lat, lon: p.lon, refKwp: pvgisKwp(p), lossPct: p.lossPct, tilt: p.tilt, bearing: p.bearing, shading };
   const reqKey = JSON.stringify([p.id, req]);
   const lastDone = useRef('');
   const needFetch = validCoords(p.lat, p.lon) && p.generation?.source !== 'test-data' && !genMatches(p, p.generation) && lastDone.current !== reqKey;
@@ -202,7 +204,7 @@ export default function App() {
     }, 1500);
     return () => { clearTimeout(t); ac.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needFetch, p.id, p.lat, p.lon, p.tilt, p.bearing, p.lossPct, p.refKwp, p.trialKwp, nonce]);
+  }, [needFetch, p.id, p.lat, p.lon, p.tilt, p.bearing, p.lossPct, p.refKwp, p.trialKwp, shading, nonce]);
 
   const g = p.generation;
   useEffect(() => { const on = () => setNonce(n => n + 1); window.addEventListener('online', on); return () => window.removeEventListener('online', on); }, []);
@@ -355,7 +357,7 @@ export default function App() {
             <Field label="Mounting"><select value={p.mounting} onChange={e => update({ mounting: e.target.value })}><option value="roof">Roof</option><option value="ground">Ground</option></select></Field>
             <Field label="Tilt" unit="°"><input type="number" step="1" min="0" max="90" value={p.tilt} onChange={num('tilt')} /></Field>
             <Field label="Bearing, 0 = north" unit="°"><input type="number" step="1" min="0" max="359" value={p.bearing} onChange={num('bearing')} /></Field>
-            <Field label="System loss" unit="%"><input type="number" step="0.5" value={p.lossPct} onChange={num('lossPct')} /></Field>
+            <Field label={p.lossItems ? 'System loss, itemised' : 'System loss'} unit="%"><input type="number" step="0.5" value={p.lossPct} onChange={num('lossPct')} disabled={!!p.lossItems} title={p.lossItems ? 'Set from the loss items under Losses and shading' : undefined} /></Field>
             <Field label="Array size" unit="kWp"><input type="number" step="0.5" min="0" value={p.trialKwp} onChange={num('trialKwp')} /></Field>
           </div>
           <Compass bearing={p.bearing} tilt={p.tilt} />
@@ -428,13 +430,15 @@ export default function App() {
                   </div>
                 </div>
 
+                {g.source !== 'test-data' && <LossesCard p={p} update={update} kwp={pvgisKwp(p)} canEdit={editRef.current} />}
+
                 <details className="src">
                   <summary>Data source and settings stored with this project</summary>
                   <dl>
                     {([
                       ['Source', g.source === 'test-data' ? 'Test data, not this site' : g.source === 'offline-table' ? `Built-in table: ${g.storedSite} (${g.storedKm} km away), PVGIS` : 'PVGIS (EU Joint Research Centre)'],
                       ['Location', `${g.inputLat}, ${g.inputLon}${g.elevation != null ? `, ${g.elevation} m` : ''}`],
-                      ['Tilt / bearing', `${g.inputTilt}° / ${g.inputBearing}°`], ['System loss', `${g.inputLossPct}%`], ['Reference size', `${g.inputPeakKwp} kWp`],
+                      ['Tilt / bearing', `${g.inputTilt}° / ${g.inputBearing}°`], ['System loss', `${g.inputLossPct}%`], ['Horizon', g.inputShading ? 'Terrain plus near obstacles' : 'Terrain (PVGIS)'], ['Reference size', `${g.inputPeakKwp} kWp`],
                       ['Radiation data', g.radiationDb ?? '–'], ['Weather data', g.meteoDb ?? '–'], ['Years', g.years ?? '–'],
                       ['Fetched', new Date(g.fetchedAt).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' })]
                     ] as [string, string][]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}

@@ -205,8 +205,38 @@ describe('Server function api/pvgis', () => {
       expect(body.monthlyDays).toHaveLength(12);
       expect(called).toContain('v5_3/seriescalc');
       expect(called).toContain('aspect=180');
+      expect(called).not.toContain('userhorizon');
       const bad = await api.GET(new Request('http://x/api/pvgis?lat=abc'));
       expect(bad.status).toBe(400);
+    } finally { globalThis.fetch = orig; }
+  });
+  it('matches the engine horizon maths and sends obstacles as the user horizon', async () => {
+    const api = await import('../../web/api/pvgis');
+    const L = await import('../src/losses');
+    const prof = Array.from({ length: 49 }, (_, i) => ({ A: -180 + i * 7.5, H_hor: Math.round(5 + 4 * Math.sin(i)) }));
+    expect(api.terrainFrom(prof)).toEqual(L.terrainHorizon(prof));
+    const obs = [{ name: 't', from: 340, to: 20, elev: 25 }];
+    expect(api.withObstacles(api.terrainFrom(prof), api.parseObstacles('340:20:25')!)).toEqual(L.mergeHorizon(L.terrainHorizon(prof), obs));
+    expect(api.parseObstacles('1:2:95')).toBeNull();
+    const orig = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (u: string) => {
+      calls.push(u);
+      if (u.includes('printhorizon')) return new Response(JSON.stringify({ outputs: { horizon_profile: prof } }));
+      if (u.includes('PVcalc')) return new Response(JSON.stringify({ outputs: { totals: { fixed: { 'H(i)_y': u.includes('usehorizon=0') ? 2000 : 1950, l_aoi: -3, l_spec: 1.2, l_tg: -8, E_y: 14000 } } } }));
+      return new Response(JSON.stringify(fx('pvgis-sample.json')));
+    }) as any;
+    try {
+      const r = await api.GET(new Request('http://x/api/pvgis?lat=-1.3&lon=36.8&peakpower=10&loss=14&angle=12&bearing=0&obstacles=340:20:25'));
+      const body = (await r.json()) as { inputShading: string };
+      expect(body.inputShading).toBe('340:20:25');
+      expect(calls.at(-1)).toContain('userhorizon=25');
+      calls.length = 0;
+      const l = await api.GET(new Request('http://x/api/pvgis?lat=-1.3&lon=36.8&peakpower=10&loss=14&angle=12&bearing=0&mode=losses'));
+      const lb = (await l.json()) as Record<string, unknown>;
+      expect(lb.hOpen).toBe(2000); expect(lb.hShaded).toBe(1950); expect(lb.eY).toBe(14000);
+      expect((lb.horizon as number[]).length).toBe(48);
+      expect(calls.filter(c => c.includes('PVcalc'))).toHaveLength(2);
     } finally { globalThis.fetch = orig; }
   });
 });

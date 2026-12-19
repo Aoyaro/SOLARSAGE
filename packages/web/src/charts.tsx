@@ -276,3 +276,66 @@ export function socOption(steps: { charged: number; discharged: number; unmet: n
     ]
   };
 }
+
+/** Annual energy waterfall: nominal down to delivered, one bar per loss (horizontal, names on the left). */
+export function lossWaterfallOption(w: { start: number; steps: { name: string; pct: number; kwh: number; after: number }[]; end: number }): echarts.EChartsCoreOption {
+  const names = ['Nominal (in-plane sun × kWp)', ...w.steps.map(s => s.name), 'Delivered per year'];
+  const base: number[] = [0], val: { value: number; itemStyle: { color: string }; label?: unknown }[] = [{ value: w.start, itemStyle: { color: C.sun } }];
+  let before = w.start;
+  for (const s of w.steps) {
+    base.push(Math.min(before, s.after));
+    val.push({ value: Math.abs(s.kwh), itemStyle: { color: s.kwh < 0 ? C.worst : '#12b76a' } });
+    before = s.after;
+  }
+  base.push(0); val.push({ value: w.end, itemStyle: { color: C.sun2 } });
+  const pctOf = (i: number) => (i === 0 || i === names.length - 1 ? '' : ` (${w.steps[i - 1].pct > 0 ? '+' : ''}${w.steps[i - 1].pct.toFixed(1)}%)`);
+  return {
+    animationDuration: 600, textStyle: font,
+    grid: { left: 8, right: 86, top: 8, bottom: 8, containLabel: true },
+    tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (p: any) => { const i = p[0].dataIndex; const v = val[i].value; return `<b>${names[i]}</b><br/>${i === 0 || i === names.length - 1 ? '' : (w.steps[i - 1].kwh < 0 ? '−' : '+')}${Math.round(v).toLocaleString('en-KE')} kWh/year${pctOf(i)}`; } },
+    yAxis: { type: 'category', data: names, inverse: true, ...axis, axisLabel: { ...axis.axisLabel, color: C.ink }, splitLine: { show: false } },
+    xAxis: { type: 'value', name: 'kWh/year', ...axis, axisLabel: { ...axis.axisLabel, formatter: (v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v)) } },
+    series: [
+      { type: 'bar', stack: 'w', data: base, itemStyle: { color: 'transparent' }, silent: true, barWidth: '62%' },
+      { type: 'bar', stack: 'w', data: val.map((d, i) => ({ ...d, label: { show: true, position: 'right', color: C.ink, fontSize: 12,
+        formatter: () => (i === 0 || i === names.length - 1 ? Math.round(d.value).toLocaleString('en-KE') : `${w.steps[i - 1].pct > 0 ? '+' : ''}${w.steps[i - 1].pct.toFixed(1)}%`) } })), itemStyle: { borderRadius: 4 } }
+    ]
+  };
+}
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW', 'N'];
+
+/** Sun position over a day (every 10 minutes) for a declination, as [compass azimuth, elevation] with breaks across north. */
+function sunPath(lat: number, declDeg: number): (number[] | string)[] {
+  const r = Math.PI / 180, φ = lat * r, δ = declDeg * r;
+  const pts: (number[] | string)[] = [];
+  let last: number | null = null;
+  for (let m = 0; m <= 24 * 60; m += 10) {
+    const H = ((m / 60 - 12) * 15) * r;
+    const el = Math.asin(Math.sin(φ) * Math.sin(δ) + Math.cos(φ) * Math.cos(δ) * Math.cos(H)) / r;
+    if (el < 0) { last = null; continue; }
+    const az = ((Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(φ) - Math.tan(δ) * Math.cos(φ)) / r + 180) % 360 + 360) % 360;
+    if (last != null && Math.abs(az - last) > 180) pts.push('-');
+    pts.push([az, el]); last = az;
+  }
+  return pts;
+}
+
+/** Horizon around the site (terrain and obstacles) with the sun's path on the solstices and equinox. */
+export function horizonOption(terrain: number[], horizon: number[], lat: number): echarts.EChartsCoreOption {
+  const n = terrain.length, xs = (a: number[]) => [...a.map((h, i) => [(i * 360) / n, h]), [360, a[0]]];
+  const sun = (name: string, d: number, color: string) => ({ name, type: 'line', data: sunPath(lat, d), showSymbol: false, connectNulls: false, lineStyle: { color, width: 2, type: 'dashed' }, itemStyle: { color } });
+  return {
+    animationDuration: 600, textStyle: font,
+    legend: { top: 0, textStyle: { color: C.mute, fontSize: 12 }, itemWidth: 16 },
+    grid: { left: 40, right: 16, top: 34, bottom: 28 },
+    tooltip: { ...tooltip, trigger: 'axis', formatter: (p: any) => `<b>${Math.round(p[0].value[0])}°</b><br/>` + p.map((s: any) => `${s.seriesName}: ${s.value[1].toFixed(1)}°`).join('<br/>') },
+    xAxis: { type: 'value', min: 0, max: 360, interval: 45, ...axis, axisLabel: { ...axis.axisLabel, formatter: (v: number) => COMPASS[Math.round(v / 45)] }, splitLine: { show: false } },
+    yAxis: { type: 'value', min: 0, max: 90, interval: 15, name: 'Elevation °', nameTextStyle: { color: C.mute, align: 'left' }, ...axis },
+    series: [
+      { name: 'Obstacles', type: 'line', data: xs(horizon), showSymbol: false, step: false, lineStyle: { color: C.worst, width: 1.5 }, itemStyle: { color: C.worst }, areaStyle: { color: 'rgba(217,45,32,.18)' }, z: 2 },
+      { name: 'Terrain', type: 'line', data: xs(terrain), showSymbol: false, lineStyle: { color: '#6b7078', width: 1.5 }, itemStyle: { color: '#6b7078' }, areaStyle: { color: 'rgba(20,22,26,.28)' }, z: 3 },
+      sun('Sun, 21 June', 23.44, C.sun2), sun('Sun, March/Sept', 0, C.sun), sun('Sun, 21 December', -23.44, '#2e90fa')
+    ]
+  };
+}

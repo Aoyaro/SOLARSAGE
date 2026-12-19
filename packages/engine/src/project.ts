@@ -57,6 +57,12 @@ export interface Project {
   impl?: import('./implementation').Implementation;
   /** Workflow stage, set by the server (company projects only). */
   stage?: string;
+  /** Itemised system losses (%), combined into lossPct. Missing means lossPct is typed directly. */
+  lossItems?: import('./losses').LossItems | null;
+  /** Near obstacles (trees, buildings) merged with the terrain horizon for PVGIS. */
+  obstacles?: import('./losses').Obstacle[];
+  /** PVGIS annual loss totals for the loss breakdown. */
+  lossReport?: import('./losses').LossReport | null;
 }
 
 /** Kenya defaults for a new project: tilt 12°, north-facing, 14% loss, 80% starting charge. */
