@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { supabase, redirectTo, ROLE_NAMES, type Access, type User, type Company } from './cloud';
+import { useEffect, useState } from 'react';
+import { supabase, redirectTo, ROLE_NAMES, team, startPayment, type Access, type User, type Company } from './cloud';
+import { isNative } from './native';
 
 type Mode = 'signin' | 'signup' | 'reset' | 'newpass';
 
@@ -49,7 +50,7 @@ export function AccountPanel({ user, access, sync, recovery, onClose, companies,
             {companies.length > 1 && <label className="field"><span>Company</span><div className="inp"><select value={company?.id ?? ''} onChange={e => pick(e.target.value)}>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div></label>}
             {company && <p>{companies.length > 1 ? '' : <>{company.name}: </>}{company.roles.map(r => ROLE_NAMES[r]).join(', ')}</p>}
             <p className={`plan ${access.ok ? 'ok' : 'bad'}`}>{accessLabel(access)}</p>
-            {access.kind === 'expired' && <p className="hint">Subscriptions (KES 1,000 a month) are coming soon. Your projects stay saved in the meantime.</p>}
+            {company && <Billing company={company} access={access} />}
             <p className="hint">Projects: {sync}</p>
             <div className="row"><button onClick={() => run(async () => { await supabase.auth.signOut(); onClose(); })} disabled={busy}>Sign out</button></div>
           </>
@@ -76,9 +77,38 @@ export function AccountGate({ access, open }: { access: Access; open: () => void
     <main className="page"><section className="load"><div className="gate">
       <h2>{access.kind === 'expired' ? 'Your free trial has ended' : 'Sign in to continue the design'}</h2>
       <p>{access.kind === 'expired'
-        ? 'Hourly match, inverter, battery, panels and the priced BoQ need an active plan. Subscriptions (KES 1,000 a month) are coming soon; your projects stay saved.'
+        ? `The design steps need an active plan. ${isNative() ? 'Your company admin can renew the plan.' : 'A company admin can renew it under Account (KES 1,000 per user a month, M-Pesa or card).'} Your projects stay saved.`
         : 'Site, generation and load are open to everyone. Create a free account to size the inverter, battery and panels and price the system: 7 days free, then KES 1,000 a month. Your projects are saved to your account and open on any device.'}</p>
-      {access.kind !== 'expired' && <button className="pri" onClick={open}>Sign in or start free trial</button>}
+      <button className="pri" onClick={open}>{access.kind === 'expired' ? (isNative() ? 'Account' : 'Renew the plan') : 'Sign in or start free trial'}</button>
     </div></section></main>
+  );
+}
+
+/** Pay for the company's plan with Paystack (M-Pesa or card). Web only: app stores do not allow outside payments in the app. */
+function Billing({ company, access }: { company: Company; access: Access }) {
+  const [months, setMonths] = useState(1);
+  const [seats, setSeats] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const admin = company.roles.includes('admin');
+  useEffect(() => { if (admin) team(company.id).then(t => setSeats(t.members.length)).catch(() => setSeats(null)); }, [company.id, admin]);
+  if (isNative()) return null;
+  if (!admin) return access.kind === 'expired' ? <p className="hint">Ask your company admin to renew the plan.</p> : null;
+  const pay = async () => {
+    setBusy(true); setErr('');
+    try { const r = await startPayment(company.id, months); location.href = r.url; }
+    catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+  return (
+    <div className="billing">
+      <h3>{access.kind === 'subscribed' ? 'Extend the plan' : 'Subscribe'}</h3>
+      <p className="hint">KES 1,000 per user a month{seats != null ? `: ${seats} user${seats === 1 ? '' : 's'} in ${company.name}` : ''}. Pay with M-Pesa or card through Paystack.</p>
+      <div className="row">
+        <select value={months} onChange={e => setMonths(+e.target.value)} aria-label="How long">
+          {[1, 3, 12].map(m => <option key={m} value={m}>{m === 1 ? '1 month' : `${m} months`}{seats != null ? ` · KES ${(1000 * Math.max(1, seats) * m).toLocaleString('en-KE')}` : ''}</option>)}
+        </select>
+        <button className="pri" onClick={pay} disabled={busy}>{busy ? 'Opening Paystack…' : 'Pay now'}</button>
+      </div>
+      {err && <div className="check fail"><p>{err}</p></div>}
+    </div>
   );
 }

@@ -146,3 +146,17 @@ export async function saveCompanyProfile(cid: string | null, prof: CompanyProfil
   if (r.error) throw new Error(r.error.message);
   if (!r.data?.length) throw new Error('Only an admin can change the company details.');
 }
+
+/** Start a Paystack checkout for the company's subscription (admins, web only). Returns the checkout URL. */
+export async function startPayment(cid: string, months: number): Promise<{ url: string; kes: number; seats: number }> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new Error('Sign in first.');
+  const base = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/';
+  let r: Response;
+  try { r = await fetch(`${base}paystack?action=init`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ companyId: cid, months }) }); }
+  catch { throw new Error('Could not reach the SolarSage server.'); }
+  const body = await r.json().catch(() => ({})) as { url?: string; kes?: number; seats?: number; message?: string };
+  if (!r.ok || !body.url) throw new Error(body.message ?? `Server error ${r.status}`);
+  return body as { url: string; kes: number; seats: number };
+}

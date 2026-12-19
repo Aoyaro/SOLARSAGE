@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": { "api/pvgis.ts": { "maxDuration": 180 } },
+  "functions": { "api/pvgis.ts": { "maxDuration": 180 }, "api/paystack.ts": { "maxDuration": 30 } },
   "headers": [
     { "source": "/", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
     { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },

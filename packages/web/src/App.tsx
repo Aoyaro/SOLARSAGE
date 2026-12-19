@@ -207,6 +207,13 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needFetch, p.id, p.lat, p.lon, p.tilt, p.bearing, p.lossPct, p.refKwp, p.trialKwp, shading, nonce]);
 
+  useEffect(() => {
+    const u = new URL(location.href);
+    if (!u.searchParams.has('paid')) return;
+    setNotes(['Thank you. Paystack has taken the payment; your plan updates within a minute (reopen Account to see the new date).']);
+    u.searchParams.delete('paid'); u.searchParams.delete('reference'); u.searchParams.delete('trxref');
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+  }, []);
   const g = p.generation;
   useEffect(() => { const on = () => setNonce(n => n + 1); window.addEventListener('online', on); return () => window.removeEventListener('online', on); }, []);
   const srcNote = status.kind === 'loading' ? null : sourceNote(p, g, status.kind === 'error');
