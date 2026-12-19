@@ -49,6 +49,8 @@ export interface Project {
   /** Proposal: the client and the quotation details. */
   client?: { name?: string; contact?: string; phone?: string; email?: string; address?: string };
   quote?: { number?: string; date?: string; validDays?: number; scope?: string; paymentTerms?: string; warranty?: string; notes?: string; leadTime?: string };
+  /** Implementation: tasks, materials and commissioning. */
+  impl?: import('./implementation').Implementation;
   /** Workflow stage, set by the server (company projects only). */
   stage?: string;
 }

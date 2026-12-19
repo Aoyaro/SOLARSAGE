@@ -192,3 +192,14 @@ label.btn{display:inline-flex;align-items:center;padding:9px 14px;border:1px sol
 @media (max-width:700px){.doc{padding:20px}.doc-kpis{grid-template-columns:1fr 1fr}.doc-h,.doc-to,.doc-terms{display:block}}
 @media print{body.printing-doc{background:#fff}body.printing-doc .app>*:not(main),body.printing-doc main>*:not(.proposal),body.printing-doc .proposal>*:not(.doc){display:none!important}body.printing-doc main.page{padding:0;max-width:none}body.printing-doc .doc{border:0;box-shadow:none;max-width:none;padding:0;margin:0}@page{size:A4;margin:14mm}.doc-t tr,.doc-kpis,.doc-sign,.doc-chart{break-inside:avoid}}
 .field textarea{width:100%;font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:10px;resize:vertical;box-sizing:border-box}
+.kpis4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.kt{display:flex;flex-direction:column;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;text-align:left}
+.kt b{font-size:18px}.kt span{font-size:12.5px;color:var(--mute)}.kt.on{border-color:var(--sun);box-shadow:0 0 0 2px #ffe08a}.kt.bad b{color:var(--bad)}.kt.good b{color:var(--ok)}
+table.wide{width:100%}input.cell{padding:5px 8px;border:1px solid var(--line);border-radius:7px;font:inherit;width:100%;min-width:90px;box-sizing:border-box}input.cell.num{max-width:110px}
+tr.muted td{color:var(--mute)}
+.yn{display:inline-flex;gap:4px}.yn button{padding:4px 10px;font-size:12.5px;border-radius:7px;border:1px solid var(--line);background:#fff}.yn button.on.ok{background:#e7f6ef;border-color:#a6e1c5;color:var(--ok)}.yn button.on.bad{background:#fdf3f2;border-color:#f5c2bd;color:var(--bad)}
+.res{font-weight:700}.r-pass{color:var(--ok)}.r-fail{color:var(--bad)}input.r-fail{border-color:var(--bad);background:#fdf3f2}input.r-pass{border-color:#a6e1c5}
+.chkgroup h4{margin:14px 0 4px;font-size:13px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}.chkrow{display:flex;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}.chkrow span:first-child{flex:1}
+select.st-needed{color:var(--bad)}select.st-ordered{color:#8a5a00}select.st-delivered{color:#1d5fbf}select.st-installed{color:var(--ok)}
+.doc .small{font-size:11.5px;color:var(--mute)}
+@media (max-width:700px){.kpis4{grid-template-columns:1fr 1fr}}
