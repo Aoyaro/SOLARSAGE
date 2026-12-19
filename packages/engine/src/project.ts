@@ -48,7 +48,7 @@ export interface Project {
   updatedAt: string;
   /** Proposal: the client and the quotation details. */
   client?: { name?: string; contact?: string; phone?: string; email?: string; address?: string };
-  quote?: { number?: string; date?: string; validDays?: number; scope?: string; paymentTerms?: string; warranty?: string; notes?: string; leadTime?: string };
+  quote?: { number?: string; date?: string; validDays?: number; scope?: string; paymentTerms?: string; warranty?: string; notes?: string; leadTime?: string; hideSavings?: boolean };
   /** System type: hybrid/off-grid (battery) or grid-tie (no battery). Missing means hybrid. */
   systemType?: 'hybrid' | 'grid-tie';
   /** Grid-tie: DC/AC ratio for the inverter, export rule and the spill limit for the recommended array. */
@@ -61,6 +61,8 @@ export interface Project {
   lossItems?: import('./losses').LossItems | null;
   /** Near obstacles (trees, buildings) merged with the terrain horizon for PVGIS. */
   obstacles?: import('./losses').Obstacle[];
+  /** Financial inputs (tariff, diesel, escalation...). Missing fields use defaultFinance(). */
+  fin?: Partial<import('./finance').FinanceInputs>;
   /** PVGIS annual loss totals for the loss breakdown. */
   lossReport?: import('./losses').LossReport | null;
 }

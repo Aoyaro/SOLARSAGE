@@ -16,7 +16,7 @@ const STATUS_NAME: Record<MaterialStatus, string> = { needed: 'Needed', ordered:
 const RES: Record<TestResult, string> = { pass: 'Pass', fail: 'Fail', pending: '–' };
 const num = (v: string) => (v.trim() === '' ? null : Number.isFinite(+v) ? +v : null);
 
-/** Step 10: installation tasks, materials and commissioning, with a printable commissioning report. */
+/** Step 11: installation tasks, materials and commissioning, with a printable commissioning report. */
 export function BuildStep({ p, update, day, go, cid, email }: { p: Project; update: (x: Partial<Project>) => void; day: { kw: number[]; label: string } | null; go: (i: number) => void; cid: string | null; email: string }) {
   const r = useMemo(() => panelBlockers(p, day), [p, day]);
   const b = useMemo(() => boqFrom(p, r), [r, p]);
@@ -25,7 +25,7 @@ export function BuildStep({ p, update, day, go, cid, email }: { p: Project; upda
   const [newTask, setNewTask] = useState('');
   useEffect(() => { loadCompanyProfile(cid).then(setCo).catch(() => setCo({})); }, [cid]);
 
-  if (!day || !r.d || !b || r.blockers.length) return <div className="card"><div className="card-h"><h2>Installation and commissioning</h2><span className="tag">Step 10</span></div><div className="empty"><p>Finish the design first{r.blockers.length ? `: ${r.blockers[0]}` : '.'}</p><button className="pri" onClick={() => go(6)}>Go to panels</button></div></div>;
+  if (!day || !r.d || !b || r.blockers.length) return <div className="card"><div className="card-h"><h2>Installation and commissioning</h2><span className="tag">Step 11</span></div><div className="empty"><p>Finish the design first{r.blockers.length ? `: ${r.blockers[0]}` : '.'}</p><button className="pri" onClick={() => go(6)}>Go to panels</button></div></div>;
 
   const im: Implementation = p.impl ?? {};
   const set = (x: Partial<Implementation>) => update({ impl: { ...im, ...x } });
@@ -57,7 +57,7 @@ export function BuildStep({ p, update, day, go, cid, email }: { p: Project; upda
   return (
     <div className="proposal">
       <div className="card no-print">
-        <div className="card-h"><h2>Installation and commissioning</h2><span className="tag">Step 10</span></div>
+        <div className="card-h"><h2>Installation and commissioning</h2><span className="tag">Step 11</span></div>
         <div className="kpis4">
           <button className={`kt${tab === 'tasks' ? ' on' : ''}`} onClick={() => setTab('tasks')}><b>{done}/{tasks.length}</b><span>Tasks done</span></button>
           <button className={`kt${tab === 'materials' ? ' on' : ''}`} onClick={() => setTab('materials')}><b>{onSite}/{materials.length}</b><span>Materials on site</span></button>

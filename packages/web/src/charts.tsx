@@ -339,3 +339,22 @@ export function horizonOption(terrain: number[], horizon: number[], lat: number)
     ]
   };
 }
+
+/** Cumulative cash position by year (bars) after paying for the system in year 0. */
+export function cashflowOption(rows: { year: number; net: number; cumulative: number; replace: number }[], capex: number): echarts.EChartsCoreOption {
+  const years = ['0', ...rows.map(r => String(r.year))];
+  const cum = [-capex, ...rows.map(r => r.cumulative)];
+  const k = (v: number) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : `${Math.round(v / 1000)}k`);
+  return {
+    animationDuration: 600, textStyle: font,
+    grid: { left: 56, right: 16, top: 24, bottom: 28 },
+    tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (p: any) => {
+      const i = p[0].dataIndex, r = rows[i - 1];
+      return `<b>Year ${years[i]}</b><br/>Position: KES ${Math.round(cum[i]).toLocaleString('en-KE')}` + (r ? `<br/>Net that year: KES ${Math.round(r.net).toLocaleString('en-KE')}${r.replace ? `<br/>Includes replacement: KES ${Math.round(r.replace).toLocaleString('en-KE')}` : ''}` : '<br/>System paid for');
+    } },
+    xAxis: { type: 'category', data: years, name: 'Year', nameLocation: 'end', ...axis, splitLine: { show: false } },
+    yAxis: { type: 'value', name: 'KES', nameTextStyle: { color: C.mute, align: 'left' }, ...axis, axisLabel: { ...axis.axisLabel, formatter: k } },
+    series: [{ type: 'bar', barWidth: '64%', data: cum.map((v, i) => ({ value: v, itemStyle: { color: v < 0 ? C.worst : '#12b76a', opacity: rows[i - 1]?.replace ? 0.55 : 1, borderRadius: v < 0 ? [0, 0, 3, 3] : [3, 3, 0, 0] } })),
+      markLine: { symbol: 'none', silent: true, lineStyle: { color: C.ink, width: 1 }, label: { show: false }, data: [{ yAxis: 0 }] } }]
+  };
+}

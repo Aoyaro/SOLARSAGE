@@ -4,6 +4,8 @@ import { panelBlockers } from './Panels';
 import { boqFrom } from './Boq';
 import { Field } from './ui';
 import { isNative } from './native';
+import { financeFor } from './financeCalc';
+import { paybackText } from './Savings';
 import { loadCompanyProfile, saveCompanyProfile, type CompanyProfile } from './cloud';
 
 const kes = (v: number) => v.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -58,16 +60,17 @@ export function CompanyDetails({ cid, canEdit, onSaved }: { cid: string | null; 
   );
 }
 
-/** Step 9: the client-facing proposal and quotation. No formulas or sources are shown to the client. */
+/** Step 10: the client-facing proposal and quotation. No formulas or sources are shown to the client. */
 export function ProposalStep({ p, update, day, go, cid, admin }: { p: Project; update: (x: Partial<Project>) => void; day: { kw: number[]; label: string } | null; go: (i: number) => void; cid: string | null; admin: boolean }) {
   const r = useMemo(() => panelBlockers(p, day), [p, day]);
   const b = useMemo(() => boqFrom(p, r), [r, p]);
+  const fin = useMemo(() => financeFor(p, day), [p, day]);
   const [co, setCo] = useState<CompanyProfile>({});
   const [showCo, setShowCo] = useState(false);
   useEffect(() => { loadCompanyProfile(cid).then(setCo).catch(() => setCo({})); }, [cid]);
 
   if (!day || !r.d || !b) return <div className="card"><div className="empty"><p>Finish the design first.</p><button className="pri" onClick={() => go(2)}>Go to load</button></div></div>;
-  if (r.blockers.length) return <div className="card"><div className="card-h"><h2>Proposal</h2><span className="tag">Step 9</span></div><div className="notes warn"><p>Fix the design first: {r.blockers.join(' ')}</p></div><button className="pri" onClick={() => go(6)}>Go to panels</button></div>;
+  if (r.blockers.length) return <div className="card"><div className="card-h"><h2>Proposal</h2><span className="tag">Step 10</span></div><div className="notes warn"><p>Fix the design first: {r.blockers.join(' ')}</p></div><button className="pri" onClick={() => go(6)}>Go to panels</button></div>;
 
   const { d, panel, S, T, stale, fromMatch } = r;
   const modules = S && T && !stale ? S * T : fromMatch!.modules;
@@ -94,7 +97,7 @@ export function ProposalStep({ p, update, day, go, cid, admin }: { p: Project; u
   return (
     <div className="proposal">
       <div className="card no-print">
-        <div className="card-h"><h2>Proposal and quotation</h2><span className="tag">Step 9</span></div>
+        <div className="card-h"><h2>Proposal and quotation</h2><span className="tag">Step 10</span></div>
         <h3>Client</h3>
         <div className="f2">
           <Field label="Client / company"><input value={cl.name ?? ''} onChange={e => setCl({ name: e.target.value })} /></Field>
@@ -109,6 +112,7 @@ export function ProposalStep({ p, update, day, go, cid, admin }: { p: Project; u
           <Field label="Date"><input type="date" value={date} onChange={e => setQ({ date: e.target.value })} /></Field>
           <Field label="Valid for" unit="days"><input type="number" min="1" value={valid} onChange={e => setQ({ validDays: Math.max(1, parseInt(e.target.value) || 30) })} /></Field>
         </div>
+        <label className="yn"><input type="checkbox" checked={!q.hideSavings} onChange={e => setQ({ hideSavings: !e.target.checked })} /> Show savings and payback ({fin ? (fin.f.basis === 'grid' ? 'against KPLC power' : 'against a diesel generator') : 'set in the Savings step'})</label>
         {(['scope', 'paymentTerms', 'warranty', 'leadTime'] as const).map(k => (
           <Field key={k} label={{ scope: 'Scope of works', paymentTerms: 'Payment terms', warranty: 'Warranty', leadTime: 'Lead time' }[k]}>
             <textarea rows={2} value={t(k)} onChange={e => setQ({ [k]: e.target.value })} />
@@ -159,6 +163,19 @@ export function ProposalStep({ p, update, day, go, cid, admin }: { p: Project; u
             <figcaption>Estimated solar production by month, kWh (PVGIS long-term satellite data for this site)</figcaption>
           </figure>
         )}
+
+        {fin && !q.hideSavings && (() => { const fr = fin.f.basis === 'grid' ? fin.grid : fin.diesel; return (
+          <>
+            <h2>Savings and payback</h2>
+            <div className="doc-kpis">
+              <div><b>KES {Math.round(fr.year1Savings).toLocaleString('en-KE')}</b><span>Saved in the first year</span></div>
+              <div><b>{paybackText(fr)}</b><span>Payback on the system cost</span></div>
+              <div><b>KES {Math.round(fr.lifeSavings).toLocaleString('en-KE')}</b><span>Net savings over {fin.f.years} years</span></div>
+              <div><b>{fr.irrPct == null ? '–' : `${n1(fr.irrPct)}%`}</b><span>Return on investment per year (IRR)</span></div>
+            </div>
+            <p className="doc-p">Compared with {fin.f.basis === 'grid' ? <>buying the same <b>{Math.round(fin.energy.servedKwh).toLocaleString('en-KE')} kWh</b> a year from KPLC at about <b>KES {n1(fr.rate)}</b> per kWh today</> : <>making the same <b>{Math.round(fin.energy.servedKwh).toLocaleString('en-KE')} kWh</b> a year with a diesel generator at about <b>KES {n1(fr.rate)}</b> per kWh today</>}, with prices rising {fin.f.basis === 'grid' ? fin.f.tariffEscPct : fin.f.dieselEscPct}% a year. Includes maintenance{fin.hasBattery ? ' and battery replacement' : ''}. Solar power from this system costs about <b>KES {n1(fr.lcoe)}</b> per kWh over its life. Estimates, not a guarantee: actual savings depend on weather, use and future prices.</p>
+          </>
+        ); })()}
 
         <h2>Quotation</h2>
         <table className="doc-t"><thead><tr><th>#</th><th>Description</th><th>Qty</th><th>Unit price (KES)</th><th>Amount (KES)</th></tr></thead>
