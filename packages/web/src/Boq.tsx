@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { buildBoq, boqCsv, MOUNTING, PANEL_KES_PER_W, type Project, type MountingType, type Vat } from '@solarsage/engine';
 import { panelBlockers } from './Panels';
-import { saveText, isNative } from './native';
+import { saveText, printDoc } from './native';
 import { findBattery } from './equipmentStore';
 
 const kes = (v: number) => v.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -87,7 +87,7 @@ export function BoqStep({ p, update, day, go }: { p: Project; update: (x: Partia
         <div className="row">
           <button onClick={() => update({ boqExtras: [...extras, { id: Math.random().toString(36).slice(2, 9), item: '', qty: 1, unitPrice: 0, vat: 'inclusive' }] })}>Add a line</button>
           <button onClick={csv}>Download CSV</button>
-          {!isNative() && <button onClick={() => window.print()}>Print</button>}
+          <button onClick={() => printDoc(`BoQ ${p.name}`, false).catch(e => alert((e as Error).message))}>Print or PDF</button>
         </div>
         <p className="hint">Panels at a flat KES {PANEL_KES_PER_W}/W. GX prices are the retail column, valid from 1 Oct 2026; Livoltek prices are EPC L2 list, W4 September 2026. Type a unit price to replace any line's price; clear it to go back to the list. Re-check prices with the supplier before quoting.</p>
         {b.unpriced.length > 0 && <div className="check warn"><b>{b.unpriced.length === 1 ? 'One line has' : `${b.unpriced.length} lines have`} no price on file</b><p>{b.unpriced.map(l => l.item).join(', ')}: the price lists we have don't include {b.unpriced.length === 1 ? 'it' : 'them'}. Type the unit price you were quoted.</p></div>}

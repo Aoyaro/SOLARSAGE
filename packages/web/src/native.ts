@@ -1,4 +1,6 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+const Printer = registerPlugin<{ print(o: { name: string }): Promise<void> }>('Printer');
 
 /** True inside the Android app (Capacitor), false in a browser. */
 export const isNative = () => Capacitor.isNativePlatform();
@@ -22,4 +24,22 @@ export async function saveText(name: string, text: string, type: string) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/**
+ * Print a document view (body.printing-doc shows only the document in print CSS). In the browser this
+ * is window.print(); in the Android app it opens Android's print dialog, where "Save as PDF" makes the file.
+ */
+export async function printDoc(name: string, docOnly = true) {
+  if (docOnly) document.body.classList.add('printing-doc');
+  if (isNative()) {
+    // Android lays the page out after the dialog opens, so keep the print class until the user is back.
+    const off = () => { document.body.classList.remove('printing-doc'); window.removeEventListener('pointerdown', off); };
+    try { await Printer.print({ name: safe(name) }); window.addEventListener('pointerdown', off); }
+    catch (e) { off(); throw e; }
+    return;
+  }
+  await new Promise(r => setTimeout(r, 50));
+  window.print();
+  document.body.classList.remove('printing-doc');
 }

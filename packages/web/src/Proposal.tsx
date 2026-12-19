@@ -3,7 +3,7 @@ import type { Project, Vat } from '@solarsage/engine';
 import { panelBlockers } from './Panels';
 import { boqFrom } from './Boq';
 import { Field } from './ui';
-import { isNative } from './native';
+import { printDoc } from './native';
 import { financeFor } from './financeCalc';
 import { paybackText } from './Savings';
 import { loadCompanyProfile, saveCompanyProfile, type CompanyProfile } from './cloud';
@@ -88,8 +88,7 @@ export function ProposalStep({ p, update, day, go, cid, admin }: { p: Project; u
   const t = (k: keyof typeof DEFAULT_TERMS) => q[k] ?? DEFAULT_TERMS[k];
   const print = () => {
     if (!q.number || !q.date) setQ({ number: quoteNo(p), date });
-    document.body.classList.add('printing-doc');
-    setTimeout(() => { window.print(); document.body.classList.remove('printing-doc'); }, 50);
+    printDoc(`Proposal ${q.number || quoteNo(p)} ${p.name}`).catch(e => alert((e as Error).message));
   };
   const max = Math.max(1, ...monthly);
   const lines = b.lines.filter(l => l.total != null);
@@ -121,7 +120,7 @@ export function ProposalStep({ p, update, day, go, cid, admin }: { p: Project; u
         <Field label="Other notes (optional)"><textarea rows={2} value={q.notes ?? ''} onChange={e => setQ({ notes: e.target.value })} /></Field>
         {b.unpriced.length > 0 && <div className="check fail"><b>{b.unpriced.length} BoQ line{b.unpriced.length > 1 ? 's have' : ' has'} no price</b><p>{b.unpriced.map(l => l.item).join(', ')}. Add the price in the BoQ step; the quotation leaves unpriced lines out.</p><button onClick={() => go(7)}>Go to BoQ</button></div>}
         <div className="row">
-          {!isNative() ? <button className="pri" onClick={print}>Print or save as PDF</button> : <p className="hint">To save the proposal as a PDF, open SolarSage PV Studio on a computer and use Print.</p>}
+          <button className="pri" onClick={print}>Print or save as PDF</button>
           <button onClick={() => setShowCo(s => !s)}>{showCo ? 'Hide' : 'Edit'} company letterhead</button>
           {!co.legalName && <span className="hint warn">Add your company details for the letterhead.</span>}
         </div>

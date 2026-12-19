@@ -5,7 +5,7 @@ import {
 } from '@solarsage/engine';
 import { panelBlockers } from './Panels';
 import { boqFrom } from './Boq';
-import { isNative } from './native';
+import { printDoc } from './native';
 import { loadCompanyProfile, type CompanyProfile } from './cloud';
 
 const n0 = (v: number) => v.toLocaleString('en-KE', { maximumFractionDigits: 0 });
@@ -48,7 +48,7 @@ export function BuildStep({ p, update, day, go, cid, email }: { p: Project; upda
   const strPass = results.filter(x => x.all === 'pass').length, strFail = results.filter(x => x.all === 'fail').length;
   const chkDone = CHECKS.filter(c => checks[c.id]?.ok != null).length, chkFail = CHECKS.filter(c => checks[c.id]?.ok === false).length;
   const allPass = strPass === T && chkDone === CHECKS.length && chkFail === 0;
-  const print = () => { document.body.classList.add('printing-doc'); setTimeout(() => { window.print(); document.body.classList.remove('printing-doc'); }, 50); };
+  const print = () => { printDoc(`Commissioning report ${p.name}`).catch(e => alert((e as Error).message)); };
   const groups = [...new Set(CHECKS.map(c => c.group))];
   const yn = (v: boolean | null | undefined, on: (v: boolean | null) => void) => (
     <span className="yn">{[true, false].map(o => <button key={String(o)} className={v === o ? (o ? 'on ok' : 'on bad') : ''} onClick={() => on(v === o ? null : o)}>{o ? 'OK' : 'Fault'}</button>)}</span>
@@ -122,7 +122,7 @@ export function BuildStep({ p, update, day, go, cid, email }: { p: Project; upda
           <div className="row">
             <label className="field"><span>Commissioned on</span><div className="inp"><input type="date" value={im.commissionedOn ?? ''} onChange={e => set({ commissionedOn: e.target.value || undefined })} /></div></label>
             <label className="field"><span>Commissioned by</span><div className="inp"><input value={im.commissionedBy ?? ''} placeholder={email} onChange={e => set({ commissionedBy: e.target.value })} /></div></label>
-            {!isNative() ? <button className="pri" onClick={print}>Print or save as PDF</button> : <span className="hint">Open SolarSage PV Studio on a computer to print.</span>}
+            <button className="pri" onClick={print}>Print or save as PDF</button>
           </div>
         </>}
       </div>
