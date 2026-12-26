@@ -7,6 +7,7 @@ import { EChart, monthlyOption, heatmapOption, dayOption, MONTHS } from './chart
 import { SiteMap } from './SiteMap';
 import { acmeTestGeneration } from './testData';
 import { LoadStep } from './Load';
+import { SurveyStep } from './Survey';
 import { MatchStep } from './Match';
 import { BatteryStep } from './Battery';
 import { InverterStep } from './Inverter';
@@ -69,7 +70,8 @@ export default function App() {
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [notes, setNotes] = useState<string[]>([]);
   const [step, setStep] = useState(() => ({ '#load': 2, '#match': 3, '#inverter': 4, '#battery': 5, '#panels': 6, '#boq': 7, '#savings': 8, '#proposal': 9, '#build': 10 } as Record<string, number>)[location.hash] ?? 1);
-  const go = (i: number) => { setStep(i); history.replaceState(null, '', ['#site', '#site', '#load', '#match', '#inverter', '#battery', '#panels', '#boq', '#savings', '#proposal', '#build'][i]); window.scrollTo({ top: 0 }); };
+  const go = (i: number) => { setStep(i); setView('design'); history.replaceState(null, '', ['#site', '#site', '#load', '#match', '#inverter', '#battery', '#panels', '#boq', '#savings', '#proposal', '#build'][i]); window.scrollTo({ top: 0 }); };
+  const openSurvey = () => { setView('survey'); history.replaceState(null, '', '#survey'); window.scrollTo({ top: 0 }); };
   const [nonce, setNonce] = useState(0);
   const [, tick] = useState(0);
   const editRef = useRef(true);
@@ -83,7 +85,7 @@ export default function App() {
   const company = companies?.find(c => c.id === companyId) ?? companies?.[0] ?? null;
   const [authReady, setAuthReady] = useState(false);
   const [showAccount, setShowAccount] = useState(false), [recovery, setRecovery] = useState(false);
-  const [view, setView] = useState<'design' | 'board' | 'team'>('design');
+  const [view, setView] = useState<'design' | 'board' | 'team' | 'survey'>(() => (location.hash === '#survey' ? 'survey' : 'design'));
   const [sync, setSync] = useState('saved on this device only');
   const [projKey, setProjKey] = useState(STORE);
   const known = useRef<Set<string>>(new Set()); // project ids that exist in the cloud
@@ -127,7 +129,7 @@ export default function App() {
     known.current = new Set(); synced.current = null;
     setProjKey(key); setProjects(list);
     if (list.length) setCurId(list[0].id!);
-    if (cid) setView('board'); else setView('design');
+    setView(v => (v === 'survey' ? v : cid ? 'board' : 'design')); // a link to the survey stays on the survey
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cid]);
 
@@ -270,7 +272,7 @@ export default function App() {
         <div className="actions">
           {cid && <button className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}>Projects</button>}
           {cid && roles.includes('admin') && <button className={view === 'team' ? 'on' : ''} onClick={() => setView('team')}>Team</button>}
-          {projects.length > 0 && <select aria-label="Project" value={String(p.id)} onChange={e => { setCurId(projects.find(x => String(x.id) === e.target.value)!.id!); setView('design'); }}>
+          {projects.length > 0 && <select aria-label="Project" value={String(p.id)} onChange={e => { setCurId(projects.find(x => String(x.id) === e.target.value)!.id!); setView(v => (v === 'survey' ? v : 'design')); }}>
             {projects.map(x => <option key={String(x.id)} value={String(x.id)}>{x.name || 'Untitled'}{cid ? ` · ${STAGE_NAMES[(x.stage ?? 'site_visit') as Stage]}` : ''}</option>)}
           </select>}
           {canStart && <button onClick={newOne}>{cid ? 'New site visit' : 'New project'}</button>}
@@ -282,15 +284,16 @@ export default function App() {
         </div>
       </header>
 
-      {(!cid || view === 'design') && projects.length > 0 && <nav className="steps" aria-label="Design steps">
+      {(!cid || view === 'design' || view === 'survey') && projects.length > 0 && <nav className="steps" aria-label="Design steps">
+        <button className="step on" aria-current={view === 'survey' ? 'step' : undefined} onClick={openSurvey}><i>0</i><span>Survey</span></button>
         {STEPS.map((s, i) => i < (fieldOnly ? 3 : 11)
-          ? <button key={s} className="step on" aria-current={(step >= 2 ? i === step : i < 2) ? 'step' : undefined} onClick={() => go(Math.max(1, i))}><i>{i + 1}</i><span>{s}</span></button>
+          ? <button key={s} className="step on" aria-current={view !== 'survey' && (step >= 2 ? i === step : i < 2) ? 'step' : undefined} onClick={() => go(Math.max(1, i))}><i>{i + 1}</i><span>{s}</span></button>
           : <div key={s} className="step" title="Done by the designer"><i>{i + 1}</i><span>{s}</span></div>)}
       </nav>}
 
-      {status.kind === 'loading' && g?.monthlyDays && <div className="notes" role="status"><p>Fetching exact PVGIS output for {pvgisKwp(p)} kWp ({Math.round((Date.now() - status.since) / 1000)} s). Until it arrives, figures are scaled from the {g.inputPeakKwp} kWp run.</p></div>}
-      {srcNote && <div className={`notes${srcNote.warn ? ' warn' : ''}`} role="status"><p>{srcNote.text}</p>{status.kind === 'error' && <button className="link" onClick={() => setNonce(n => n + 1)}>Retry PVGIS</button>}</div>}
-      {cid && company && view === 'design' && projects.length > 0 && !locked && <StageBar p={p} company={company} email={user?.email ?? ''} unsaved={dirty.length > 0} onMoved={refresh} />}
+      {view !== 'survey' && status.kind === 'loading' && g?.monthlyDays && <div className="notes" role="status"><p>Fetching exact PVGIS output for {pvgisKwp(p)} kWp ({Math.round((Date.now() - status.since) / 1000)} s). Until it arrives, figures are scaled from the {g.inputPeakKwp} kWp run.</p></div>}
+      {view !== 'survey' && srcNote && <div className={`notes${srcNote.warn ? ' warn' : ''}`} role="status"><p>{srcNote.text}</p>{status.kind === 'error' && <button className="link" onClick={() => setNonce(n => n + 1)}>Retry PVGIS</button>}</div>}
+      {cid && company && (view === 'design' || view === 'survey') && projects.length > 0 && !locked && <StageBar p={p} company={company} email={user?.email ?? ''} unsaved={dirty.length > 0} onMoved={refresh} />}
       {notes.length > 0 && <div className="notes" role="status"><div>{notes.map((n, i) => <p key={i}>{n}</p>)}</div><button className="link" onClick={() => setNotes([])}>Dismiss</button></div>}
 
       {showAccount && <AccountPanel user={user} access={access} sync={sync} recovery={recovery} companies={companies ?? []} company={company} pick={id => { setCompanyId(id); setShowAccount(false); }} onClose={() => { setShowAccount(false); setRecovery(false); }} />}
@@ -303,6 +306,8 @@ export default function App() {
         <TeamPage company={company} me={uid!} />
       ) : cid && company && (view === 'board' || !projects.length) ? (
         <Board projects={projects} company={company} open={id => { setCurId(id); setView('design'); go(fieldOnly ? 1 : Math.max(1, step)); }} create={newOne} />
+      ) : view === 'survey' ? (
+        <main className="page"><SurveyStep key={String(p.id)} p={p} update={update} toLoad={() => go(2)} /></main>
       ) : step >= 3 && fieldOnly ? (
         <main className="page"><section className="load"><div className="gate"><h2>Design is done by the designer</h2><p>As a technician you capture the site and the load. When they're complete, press <b>Submit for design</b> above.</p><button className="pri" onClick={() => go(2)}>Back to load</button></div></section></main>
       ) : step >= 3 && locked ? (
