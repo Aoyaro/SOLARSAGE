@@ -63,6 +63,8 @@ export interface Project {
   obstacles?: import('./losses').Obstacle[];
   /** Financial inputs (tariff, diesel, escalation...). Missing fields use defaultFinance(). */
   fin?: Partial<import('./finance').FinanceInputs>;
+  /** Site survey answers (Ecobora school kitchen form). */
+  survey?: import('./survey').KitchenSurvey | null;
   /** PVGIS annual loss totals for the loss breakdown. */
   lossReport?: import('./losses').LossReport | null;
 }

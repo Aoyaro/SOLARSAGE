@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { pvRatioCheck, CHARGE_CONTROLLERS, type Project } from '@solarsage/engine';
+import { pvRatioCheck, CHARGE_CONTROLLERS, SURVEY_LINE, type Project } from '@solarsage/engine';
 import { Field, Kpi, OwnerOnly } from './ui';
 import { currentDesign } from './design';
 import { ModelPicker, SpecTable } from './Equipment';
@@ -18,6 +18,8 @@ export function InverterStep({ p, update, day, go }: { p: Project; update: (x: P
   const pvFallback = inverter && !controller && pvLimit == null ? pvRatioCheck(p.trialKwp, totalKw, p.inverterPvRatio) : null;
   const intervalPeak = p.loadMode === 'logger' ? p.loadSource?.peakKw : undefined;
   const auto = !p.inverterModelId;
+  // cookers that overlap for part of an hour draw more at once than the hourly load shows
+  const together = !d.gridTie && p.loadMode === 'schedule' && p.schedule.some(l => l.id.startsWith(SURVEY_LINE)) ? p.survey?.applied?.peakKw : undefined;
   const gt = d.gridTie;
 
   return (
@@ -81,6 +83,7 @@ export function InverterStep({ p, update, day, go }: { p: Project; update: (x: P
             {inverter.incomplete && <div className="check warn"><b>Datasheet incomplete</b><p>{inverter.source.note ?? 'Some values are missing.'} Checks that need the missing values are skipped.</p></div>}
             <div className={totalKw >= inv.continuousKw - 1e-9 ? 'check ok' : 'check fail'}><b>{totalKw >= inv.continuousKw - 1e-9 ? (gt ? 'AC rating suits the array' : 'Covers the continuous rating') : (gt ? 'Too small for the array' : 'Too small for the continuous rating')}</b>
               <p>{invCount} × {fmt(inverter.ratedKw, 1)} kW = <b>{fmt(totalKw, 1)} kW</b> against <b>{fmt(inv.continuousKw)} kW</b> needed.{totalKw < inv.continuousKw && invNeeded && <> <button className="link" onClick={() => update({ inverterCount: invNeeded.count })}>Use {invNeeded.count} in parallel</button></>}</p></div>
+            {together != null && <div className={totalKw >= together - 1e-9 ? 'check ok' : 'check fail'}><b>{totalKw >= together - 1e-9 ? 'Covers all the surveyed loads running together' : 'Too small when the surveyed loads run together'}</b><p>From the site survey, up to {fmt(together, 1)} kW can be drawn at one moment; the inverter gives {fmt(totalKw, 1)} kW.{totalKw < together - 1e-9 && ' Add inverters, choose a larger model, or start the cookers at different times.'}</p></div>}
             {inverter.maxParallel != null && invCount > inverter.maxParallel && <div className="check fail"><b>{invCount} in parallel is more than the {inverter.maxParallel} the maker allows</b><p>Choose a larger model.</p></div>}
             {invCount > 1 && inverter.maxParallel == null && <div className="check warn"><b>Parallel operation not on the datasheet</b><p>Confirm with the supplier that {invCount} units can run in parallel.</p></div>}
             {!gt && <div className={vOk ? 'check ok' : 'check fail'}><b>{vOk ? 'Battery voltage suits the inverter' : 'Battery voltage does not suit the inverter'}</b><p>Bank {fmt(batteryV, 1)} V; inverter takes {inverter.batteryVmin}–{inverter.batteryVmax} V.{!vOk && <> <button className="link" onClick={() => go(5)}>Change the battery</button></>}</p></div>}
